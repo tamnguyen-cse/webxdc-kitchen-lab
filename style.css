@@ -1,0 +1,16 @@
+/* Prism theme (after app-creator): cool indigo accent on a soft blue-gray page, white
+   surfaces with hairline borders, pill buttons and chips, 18px cards, sheet-style dialogs,
+   a bottom tab bar on phones and a left rail on wide screens.
+   Rules: one file per section in css/, imported below in cascade order — later files
+   override earlier ones, so a new rule goes in the file of its section. */
+@import url("css/base.css");
+@import url("css/app-bar.css");
+@import url("css/page.css");
+@import url("css/buttons.css");
+@import url("css/pills.css");
+@import url("css/gallery.css");
+@import url("css/analytics.css");
+@import url("css/settings.css");
+@import url("css/dialogs.css");
+@import url("css/forms.css");
+@import url("css/phone.css");

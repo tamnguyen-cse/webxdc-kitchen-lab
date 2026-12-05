@@ -1,0 +1,428 @@
+/* ---------- dialogs: centred cards on wide screens, bottom sheets on phones ---------- */
+dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  outline: none;
+  border-radius: var(--radius-xl);
+  background: var(--pop);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+}
+dialog[open] {
+  animation: pop-in 0.22s var(--ease);
+}
+dialog:focus,
+dialog:focus-visible,
+dialog .dlg-body:focus,
+dialog .dlg-body:focus-visible {
+  outline: none;
+}
+dialog::backdrop {
+  background: var(--backdrop);
+}
+dialog[open]::backdrop {
+  animation: fade-in 0.18s ease;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.item-in {
+  animation: item-in 0.18s var(--ease);
+}
+.item-out {
+  transition:
+    opacity 0.16s ease,
+    height 0.18s var(--ease),
+    width 0.18s var(--ease),
+    margin 0.18s var(--ease),
+    padding 0.18s var(--ease),
+    border-width 0.18s var(--ease);
+}
+dialog[open].no-anim,
+dialog[open].no-anim::backdrop {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog[open],
+  dialog[open]::backdrop,
+  .item-in {
+    animation: none;
+  }
+  .item-out,
+  .topbar,
+  .tabs,
+  .tab,
+  .tab-tx {
+    transition: none;
+  }
+}
+/* phone tab swipe (js/tab-swipe.js): still copies of this tab and its
+   neighbours slide over a black stage; the real tab bar stays on top */
+.swipe-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 105;
+  overflow: hidden;
+  background: var(--swipe-gap);
+  touch-action: none;
+}
+.swipe-pane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  will-change: transform;
+}
+.swipe-pane .swipe-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+.swipe-pane .swipe-page {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+/* a dialog is open: the page behind it cannot scroll, so iOS has one scroll box, not three */
+.modal-open,
+.modal-open body {
+  overflow: hidden;
+}
+/* ask: the app's own confirm / notice (js/ask.js), stacked above any open dialog */
+dialog.askdlg {
+  width: min(420px, calc(100vw - 32px));
+  padding: 22px;
+}
+.ask-msg {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--mut);
+  white-space: pre-line; /* the message's \n\n paragraph breaks */
+  overflow-wrap: anywhere;
+}
+.ask-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+.ask-acts .btn {
+  height: 44px;
+  padding: 0 18px;
+}
+.btn.del.solid,
+.btn.del.solid:hover {
+  background: var(--danger);
+  box-shadow: none;
+  color: #fff;
+}
+dialog.peek {
+  width: min(960px, 92vw);
+  max-height: 90vh;
+}
+dialog.small {
+  width: min(540px, 92vw);
+  max-height: 85vh;
+}
+.dlg-body {
+  max-height: inherit;
+  overflow: auto;
+  overscroll-behavior: contain; /* a fling at the end does not drag the sheet or page */
+}
+.dlg-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px 8px 22px;
+  background: var(--pop);
+  background: color-mix(in srgb, var(--pop) 92%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.dlg-crumb {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bar-actions[hidden] {
+  display: none;
+}
+/* detail view: Edit / Duplicate / Delete / ✕ always hold the first row at the right; the
+   record's own actions sit just left of them when they fit, else wrap to a row below.
+   row-reverse lays items out from the right, so a wrapped group lands right-aligned. */
+#detaildlg .dlg-bar {
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 4px;
+}
+#detaildlg .bar-basic {
+  order: 0;
+  flex-wrap: nowrap;
+}
+#detaildlg .bar-extra {
+  order: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+#detaildlg .dlg-crumb {
+  order: 2;
+  flex: 1 0 80px;
+  min-width: 0;
+}
+.peek-page {
+  padding: 24px 56px 48px;
+}
+dialog.small .peek-page {
+  padding: 16px 24px 24px;
+}
+.peek-title {
+  font-size: 28px;
+  font-weight: 780;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  padding: 3px 2px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* property rows: gray icon + label on the left, value on the right */
+.props {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.props:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: none;
+}
+.prop {
+  display: flex;
+  align-items: flex-start;
+  min-height: 34px;
+}
+.prop-k {
+  flex: 0 0 160px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px;
+  color: var(--mut);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prop-k i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-style: normal;
+  font-size: 13px;
+  color: var(--dim);
+}
+.prop-k i svg {
+  width: 14px;
+  height: 14px;
+}
+/* ↻ beside the recipe's total price */
+.icon-btn.mini {
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  font-size: 15px;
+  line-height: 1;
+}
+.ref-link {
+  color: var(--acc);
+  text-decoration: none;
+  font-weight: 550;
+}
+.ref-link:hover {
+  text-decoration: underline;
+}
+.prop-v {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+/* edit form: the control fills the value cell */
+.prop-v:has(input, select) {
+  padding: 2px 0;
+}
+
+/* content blocks */
+.blk-h {
+  font-size: 13px;
+  font-weight: 720;
+  line-height: 1.3;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  color: var(--dim);
+  margin: 28px 0 8px;
+  padding: 3px 2px;
+}
+.blk-h > * {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.blk-h .dim {
+  font-size: 13px;
+  font-weight: 500;
+  margin-left: 6px;
+}
+.blk-p {
+  padding: 3px 2px;
+  line-height: 1.6;
+  white-space: normal;
+}
+#detail-content ol {
+  list-style: none;
+  counter-reset: n;
+  padding: 0;
+}
+#detail-content ol > li {
+  counter-increment: n;
+  position: relative;
+  padding: 3px 2px 3px 28px;
+  line-height: 1.6;
+}
+#detail-content ol > li::before {
+  content: counter(n) ".";
+  position: absolute;
+  left: 2px;
+  width: 20px;
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+#detail-content .ing-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+#detail-content .ing-main {
+  flex: 1;
+}
+#detail-content .ing-amt {
+  flex: none;
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.seg-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--bg-soft);
+  vertical-align: middle;
+}
+.seg-mini button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.seg-mini button.on {
+  background: var(--pop);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+}
+:root[data-theme="dark"] .seg-mini button.on {
+  background: var(--bg-deep);
+}
+/* ingredient detail: recipe names that open that recipe */
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-btn:hover,
+.link-btn:focus-visible {
+  color: var(--acc);
+  text-decoration-color: currentColor;
+  outline: none;
+}
+#detail-content .exp-date {
+  font-weight: 500;
+  margin-right: 4px;
+}
+#detail-content .exp-item img {
+  display: block;
+  max-width: 200px;
+  max-height: 140px;
+  margin-top: 6px;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
+  cursor: zoom-in;
+}
+

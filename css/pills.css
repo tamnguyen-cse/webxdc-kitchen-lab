@@ -1,0 +1,31 @@
+/* ---------- pills (select / multi-select values) ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+}
+.c-gray { background: var(--p-gray); color: var(--p-gray-t); }
+.c-brown { background: var(--p-brown); color: var(--p-brown-t); }
+.c-orange { background: var(--p-orange); color: var(--p-orange-t); }
+.c-yellow { background: var(--p-yellow); color: var(--p-yellow-t); }
+.c-green { background: var(--p-green); color: var(--p-green-t); }
+.c-teal { background: var(--p-teal); color: var(--p-teal-t); }
+.c-blue { background: var(--p-blue); color: var(--p-blue-t); }
+.c-purple { background: var(--p-purple); color: var(--p-purple-t); }
+.c-pink { background: var(--p-pink); color: var(--p-pink-t); }
+.c-red { background: var(--p-red); color: var(--p-red-t); }
+

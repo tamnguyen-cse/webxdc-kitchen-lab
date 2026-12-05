@@ -1,0 +1,184 @@
+/* ---------- gallery ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+/* fixed column count picked in the toolbar; no data-cols = auto-fill */
+.grid[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+.grid[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 16px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--pop);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition:
+    transform 0.1s,
+    box-shadow 0.15s;
+}
+.card:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+.card:active {
+  transform: scale(0.985);
+}
+/* delete ✕: hidden until the card is hovered or keyboard-selected */
+.card-x {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--mut);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s ease, background 0.15s, color 0.15s;
+}
+.card:hover .card-x,
+.card:focus-visible .card-x {
+  opacity: 1;
+}
+.card-x:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+@media (hover: none) {
+  .card-x {
+    opacity: 1;
+  }
+}
+/* favorite ☆: like the ✕, shown on hover; a favorite's ★ stays visible in yellow */
+.card-fav {
+  position: absolute;
+  top: 10px;
+  right: 44px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--mut);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s ease, background 0.15s, color 0.15s;
+}
+.card:hover .card-fav,
+.card:focus-visible .card-fav,
+.card-fav.on {
+  opacity: 1;
+}
+.card-fav:hover {
+  background: var(--p-yellow);
+  color: var(--p-yellow-t);
+}
+.card-fav.on,
+.fav-btn.on {
+  color: var(--p-yellow-t);
+}
+.card-fav.on {
+  background: var(--p-yellow);
+}
+@media (hover: none) {
+  .card-fav {
+    opacity: 1;
+  }
+}
+.card-title.has-fav {
+  padding-right: 64px;
+}
+.card-title {
+  padding-right: 30px;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.card-line {
+  font-size: 13px;
+  color: var(--mut);
+  line-height: 1.5;
+}
+.card-line.dim {
+  color: var(--dim);
+  font-size: 12.5px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+.card-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  white-space: nowrap;
+}
+.card-notes {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.empty {
+  grid-column: 1 / -1;
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--mut);
+}
+
+
+/* ---------- pager under long lists (js/pagination.js) ---------- */
+#pager:empty {
+  display: none;
+}
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 22px 0 4px;
+}
+.pg-nums {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pager .pg-num {
+  min-width: 36px;
+  padding: 0 10px;
+  box-shadow: none;
+  background: none;
+  color: var(--mut);
+}
+.pager .pg-num:hover {
+  background: var(--hover);
+}
+.pager .pg-num.on {
+  background: var(--acc-soft);
+  color: var(--acc);
+}
+.pager .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pg-gap {
+  color: var(--dim);
+  padding: 0 4px;
+}
+.pg-of {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 13px;
+  color: var(--dim);
+}

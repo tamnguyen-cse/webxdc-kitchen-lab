@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Kitchen Lab</title>
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script>
+      // Runs before first paint so a dark page never flashes white.
+      // Theme choice: "os" (follow the system setting), "light" or "dark".
+      window.applyTheme = (choice) => {
+        const dark =
+          choice === "dark" ||
+          (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      };
+      try {
+        window.themeChoice = localStorage.getItem("kitchen-lab-theme") || "os";
+      } catch (e) {
+        window.themeChoice = "os";
+      }
+      window.applyTheme(window.themeChoice);
+    </script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="hdr-left">
+        <span class="hdr-badge">
+          <img class="hdr-logo" src="icon.png" alt="" width="28" height="28" />
+        </span>
+      </div>
+      <span class="crumb" id="crumb-page">Recipes</span>
+      <div class="topbar-right">
+        <button
+          type="button"
+          class="icon-btn hdr-pill"
+          id="kbd-btn"
+          title="Keyboard shortcuts (?)"
+          aria-label="Keyboard shortcuts"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 16 16"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
+            <path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M4 9h.01M11.5 9h.01M6 9.8h4" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-btn hdr-pill"
+          id="settings-btn"
+          title="Settings: cuisines, categories, data and about (6 / ,)"
+          aria-label="Settings"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+            />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main class="page">
+      <div class="page-head">
+        <div class="page-icon" id="page-icon" aria-hidden="true"></div>
+        <div class="page-head-text">
+          <h1 class="page-title" id="page-title">Recipes</h1>
+          <p class="page-sub" id="page-sub"></p>
+        </div>
+      </div>
+      <div class="viewbar">
+        <nav class="tabs">
+          <button class="tab on" data-tab="recipes" title="Recipes (1)">
+            <span class="tab-ic">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 10.5h16v5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 15.5z" />
+                <path d="M2.5 10.5h19M9 4v3.5M12 3v4.5M15 4v3.5" />
+              </svg>
+            </span>
+            <span class="tab-tx">Recipes</span>
+          </button>
+          <button class="tab" data-tab="ingredients" title="Ingredients (2)">
+            <span class="tab-ic">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 19.5C5 11 10 4.5 20 4.5c0 10-6.5 15-15 15z" />
+                <path d="M5 19.5l8-8" />
+              </svg>
+            </span>
+            <span class="tab-tx">Ingredients</span>
+          </button>
+          <button class="tab" data-tab="meal_plan" title="Meal plan (3)">
+            <span class="tab-ic">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+                <path d="M3.5 9.5h17M8 3v3.5M16 3v3.5M8 13.5h3M8 17h6" />
+              </svg>
+            </span>
+            <span class="tab-tx">Meal plan</span>
+          </button>
+          <button class="tab" data-tab="meal_log" title="Meal log (4)">
+            <span class="tab-ic">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 3v5a2 2 0 0 0 4 0V3M9 3v18" />
+                <path d="M17 21V3c-1.7 1.2-2.5 3.6-2.5 6.5V13H17" />
+              </svg>
+            </span>
+            <span class="tab-tx">Meal log</span>
+          </button>
+          <button class="tab" data-tab="analytics" title="Analytics (5)">
+            <span class="tab-ic">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19.5h16" />
+                <rect x="5.5" y="11.5" width="3" height="8" rx="1" />
+                <rect x="10.5" y="6.5" width="3" height="13" rx="1" />
+                <rect x="15.5" y="9" width="3" height="10.5" rx="1" />
+              </svg>
+            </span>
+            <span class="tab-tx">Analytics</span>
+          </button>
+        </nav>
+        <div class="toolbar">
+          <input type="search" id="q" placeholder="Search…" title="Search (/)" />
+          <div class="filters">
+            <select id="f-cat">
+              <option value="">All categories</option>
+            </select>
+            <select id="f-tag">
+              <option value="">All tags</option>
+            </select>
+            <select id="f-fav" title="Favorite recipes only">
+              <option value="">All recipes</option>
+              <option value="1">★ Favorites</option>
+            </select>
+            <select id="f-sort">
+              <option value="name">Sort: name</option>
+              <option value="updated">Sort: last updated</option>
+              <option value="created">Sort: created</option>
+            </select>
+            <select id="f-shelf" title="Active or archived entries">
+              <option value="">Active</option>
+              <option value="1">Archive</option>
+            </select>
+            <select id="f-cols" title="Columns">
+              <option value="" title="As many columns as fit">View: Auto</option>
+              <option value="1" title="1 column">View: List</option>
+              <option value="2" title="2 columns">View: Cards</option>
+              <option value="3" title="3 columns">View: Gallery</option>
+            </select>
+          </div>
+          <button class="btn pri" id="btn-add" title="New (N)">New</button>
+        </div>
+      </div>
+
+      <div class="grid" id="cards"></div>
+      <div id="pager"></div>
+
+      <!-- Settings: value lists, data on this device, about -->
+      <section id="settings-panel" hidden></section>
+    </main>
+
+    <dialog id="dlg" class="peek">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="dlg-title">Edit</span>
+          <span class="bar-actions">
+            <button class="btn pri" id="dlg-ok" title="Save (⌘Enter / Ctrl+Enter)">Save</button>
+            <button class="x-btn" id="dlg-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page" id="dlg-form"></div>
+      </div>
+    </dialog>
+    <dialog id="imgdlg" class="small">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="imgdlg-title">Experiment image</span>
+          <span class="bar-actions">
+            <button class="x-btn" id="imgdlg-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="img-page">
+          <div class="meta" id="imgdlg-meta"></div>
+          <img id="imgdlg-img" alt="Experiment image" />
+          <div class="img-foot">
+            <button class="btn ghost del" id="imgdlg-remove">Remove image</button>
+            <button class="btn" id="imgdlg-replace">Replace</button>
+            <button class="btn pri" id="imgdlg-close">Close</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="detaildlg" class="peek">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="detail-crumb">Recipes</span>
+          <span class="bar-actions bar-extra" id="detail-extra">
+            <button class="btn ghost" id="detail-exp" title="Add experiment (N)">
+              ＋ Experiment
+            </button>
+            <button class="btn ghost" id="detail-scale" title="Scale to the amount you have (S)">
+              Scale
+            </button>
+            <button
+              class="btn ghost"
+              id="detail-log"
+              title="Copy this planned day into the meal log"
+            >
+              → Log
+            </button>
+            <button class="btn ghost fav-btn" id="detail-fav" title="Add to favorites (F)">
+              ☆ Favorite
+            </button>
+          </span>
+          <span class="bar-actions bar-basic">
+            <button class="btn ghost" id="detail-edit" title="Edit (E)">Edit</button>
+            <button class="btn ghost" id="detail-copy" title="Duplicate (D)">Duplicate</button>
+            <button
+              class="btn ghost del"
+              id="detail-del"
+              title="Delete (⌘Backspace / Ctrl+Backspace)"
+            >
+              Delete
+            </button>
+            <button class="btn pri" id="detail-restore" title="Restore (A)" hidden>Restore</button>
+            <button class="x-btn" id="detaildlg-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page">
+          <h1 class="peek-title" id="detail-head-title">Detail</h1>
+          <div class="props" id="detail-props"></div>
+          <div id="detail-content"></div>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="newingdlg" class="small">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="newing-title">New ingredient</span>
+          <span class="bar-actions">
+            <button class="btn pri" id="ni-ok" title="Save (⌘Enter / Ctrl+Enter)">Save</button>
+            <button class="x-btn" id="newing-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page">
+          <input id="ni-name" class="name-input" required placeholder="Ingredient name" />
+          <div class="props">
+            <div class="prop">
+              <label class="prop-k" for="ni-cat"><i>▾</i>Category</label>
+              <div class="prop-v">
+                <select id="ni-cat"></select>
+              </div>
+            </div>
+            <div class="prop">
+              <label class="prop-k" for="ni-unit"><i>▾</i>Unit</label>
+              <div class="prop-v">
+                <select id="ni-unit">
+                  <!-- options are re-rendered with full names on open (openNewIngredient) -->
+                  <option value="l">l (liter)</option>
+                  <option value="kg" selected>kg (kilogram)</option>
+                  <option value="pcs">pcs (pieces)</option>
+                </select>
+              </div>
+            </div>
+            <div class="prop">
+              <label class="prop-k" for="ni-std-price"><i>€</i>Standard price</label>
+              <div class="prop-v">
+                <span class="price-ctrl">
+                  <input id="ni-std-price" type="number" step="0.01" min="0" placeholder="e.g. 7.00" />
+                  <span class="dim price-unit" id="ni-price-unit">EUR / kg</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="scaledlg" class="small">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="sc-title">Scale</span>
+          <span class="bar-actions">
+            <button class="btn ghost" id="sc-reset" title="Back to the original amounts">
+              Reset
+            </button>
+            <button
+              class="btn pri"
+              id="sc-save"
+              title="Overwrite recipe with scaled amounts (⌘Enter / Ctrl+Enter)"
+            >
+              Save
+            </button>
+            <button class="x-btn" id="sc-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page">
+          <p class="meta sc-hint">
+            Type the amount you have for any ingredient, or the servings you want. Every other
+            amount follows the original ratio. Save overwrites this recipe.
+          </p>
+          <div class="props">
+            <div class="prop">
+              <div class="prop-k"><i>×</i>Factor</div>
+              <div class="prop-v" id="sc-factor"></div>
+            </div>
+            <div class="prop">
+              <label class="prop-k" for="sc-servings"><i>#</i>Servings</label>
+              <div class="prop-v"><input id="sc-servings" type="number" step="any" min="0" /></div>
+            </div>
+            <div class="prop">
+              <div class="prop-k"><i>€</i>Total price</div>
+              <div class="prop-v" id="sc-price"></div>
+            </div>
+            <div class="prop">
+              <div class="prop-k"><i data-ic="nutrition"></i>Nutrition</div>
+              <div class="prop-v" id="sc-nutrition"></div>
+            </div>
+            <div class="prop" id="sc-per-serving-row" hidden>
+              <div class="prop-k"><i data-ic="serving"></i>Per serving</div>
+              <div class="prop-v" id="sc-per-serving"></div>
+            </div>
+          </div>
+          <h3 class="blk-h">Ingredients</h3>
+          <ul class="sc-list" id="sc-list"></ul>
+          <div id="sc-nutr-wrap" hidden>
+            <h3 class="blk-h" id="sc-nutr-head">Nutrition <span class="dim">whole recipe</span></h3>
+            <ul class="sc-list" id="sc-nutr-list"></ul>
+            <div id="sc-nutr-note"></div>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="newexpdlg" class="small">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="ne-title">New experiment</span>
+          <span class="bar-actions">
+            <button class="btn pri" id="ne-ok" title="Save (⌘Enter / Ctrl+Enter)">Save</button>
+            <button class="x-btn" id="ne-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page">
+          <div class="props">
+            <div class="prop">
+              <label class="prop-k" for="ne-date"><i>◷</i>Date</label>
+              <div class="prop-v"><input id="ne-date" type="date" /></div>
+            </div>
+            <div class="prop">
+              <label class="prop-k" for="ne-status"><i>▾</i>Status</label>
+              <div class="prop-v"><select id="ne-status"></select></div>
+            </div>
+            <div class="prop">
+              <div class="prop-k"><i data-ic="image"></i>Image</div>
+              <div class="prop-v" id="ne-img-box"></div>
+            </div>
+          </div>
+          <textarea
+            id="ne-note"
+            class="blk-text"
+            rows="4"
+            placeholder="What did you change, how did it turn out, what to try next?"
+          ></textarea>
+          <input type="file" id="ne-img-input" accept="image/*" hidden />
+        </div>
+      </div>
+    </dialog>
+    <dialog id="kbddlg" class="small">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb">Keyboard shortcuts</span>
+          <span class="bar-actions">
+            <button class="x-btn" id="kbddlg-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page kbd-page" id="kbd-body"></div>
+      </div>
+    </dialog>
+    <dialog id="infodlg" class="small">
+      <div class="dlg-body">
+        <div class="dlg-bar">
+          <span class="dlg-crumb" id="infodlg-crumb">Settings / About</span>
+          <span class="bar-actions">
+            <button class="x-btn" id="infodlg-x" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div class="peek-page">
+          <h1 class="peek-title" id="infodlg-title">About</h1>
+          <div class="info-stack" id="infodlg-body"></div>
+        </div>
+      </div>
+    </dialog>
+    <datalist id="ing-options"></datalist>
+    <datalist id="rec-options"></datalist>
+    <script src="data/seed.js"></script>
+    <script src="js/helpers.js"></script>
+    <script src="js/state.js"></script>
+    <script src="js/settings.js"></script>
+    <script src="js/about.js"></script>
+    <script src="js/help.js"></script>
+    <script src="js/ask.js"></script>
+    <script src="js/nutrition.js"></script>
+    <script src="js/meals.js"></script>
+    <script src="js/archive.js"></script>
+    <script src="js/pagination.js"></script>
+    <script src="js/history-calendar.js"></script>
+    <script src="js/render.js"></script>
+    <script src="js/analytics.js"></script>
+    <script src="js/detail.js"></script>
+    <script src="js/crud.js"></script>
+    <script src="js/list-editor.js"></script>
+    <script src="js/exp-image.js"></script>
+    <script src="js/quick-exp.js"></script>
+    <script src="js/scale.js"></script>
+    <script src="js/tab-swipe.js"></script>
+    <script src="js/events.js"></script>
+    <script src="js/shortcuts.js"></script>
+    <script src="js/theme.js"></script>
+    <script src="js/phone-bars.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>

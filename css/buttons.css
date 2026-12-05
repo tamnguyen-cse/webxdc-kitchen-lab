@@ -1,0 +1,95 @@
+/* ---------- buttons: pills ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 99px;
+  background: var(--pop);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: 0.005em;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    box-shadow 0.15s,
+    transform 0.08s;
+}
+.btn:hover {
+  background: var(--bg-soft);
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn.ghost {
+  background: transparent;
+  box-shadow: none;
+  color: var(--mut);
+}
+.btn.ghost:hover {
+  background: var(--hover-strong);
+  color: var(--ink);
+}
+.btn.pri {
+  background: var(--acc);
+  box-shadow: var(--acc-glow);
+  color: var(--acc-ink);
+}
+.btn.pri:hover {
+  background: var(--acc-hover);
+}
+/* destructive actions (Delete, Remove image) read as such before hover, not only on it */
+.btn.del {
+  color: var(--danger);
+}
+.btn.del:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.btn:focus-visible,
+.x-btn:focus-visible,
+.tab:focus-visible,
+.card:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.btn.pri:focus-visible {
+  box-shadow: var(--ring), var(--acc-glow);
+}
+.x-btn {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--mut);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.x-btn:hover {
+  background: var(--bg-deep);
+  color: var(--ink);
+}
+
+/* archived entry: a gray pill + hint above the detail's properties */
+.archived-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
