@@ -57,7 +57,9 @@ function render() {
     document.querySelector(".tabs")?.classList.remove("bar-compact");
     lastWinY = Math.max(0, window.scrollY);
   }
+  syncBackButton();
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === tab));
+  placeTabIndicator();
   const title = PAGES[tab];
   const isSettings = tab === "settings";
   const isStats = tab === "analytics";
@@ -71,7 +73,6 @@ function render() {
   icon.className = `page-icon c-${PAGE_TINT[tab] || "gray"}`;
   document.getElementById("page-title").textContent = title;
   document.getElementById("page-sub").textContent = pageSummary();
-  document.getElementById("crumb-page").textContent = title;
   // Settings holds the cuisine / category lists and the Data / About lists; Analytics renders
   // its own stat cards. Neither needs the toolbar (search / filters belong to the list tabs).
   document.querySelector(".toolbar").hidden = isSettings || isStats;

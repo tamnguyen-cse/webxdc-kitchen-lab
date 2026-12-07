@@ -1,7 +1,7 @@
 "use strict";
 // Kitchen Lab — app logic. The sync-app-style skill's design source; it uses <dialog>
 // elements rather than the template's modalWrap, so changelog recipes are adapted, not copied.
-// Template: sync-app-style 2026-12-04 (upgrades: the skill's references/changelog.md)
+// Template: sync-app-style 2026-12-07.7 (upgrades: the skill's references/changelog.md)
 // Data model (localStorage key KEY in js/helpers.js, seeded from data/seed.js as HK_SEED):
 //   ingredients: [{ id, name, category, unit, std_price, nutrition, notes, tags, created, updated, archived? }]
 //   recipes:     [{ id, name, cuisine, servings, prep, cook, reference, description, ingredients, steps,
@@ -17,6 +17,7 @@ function init() {
   bindModalOpen();
   bindKeyboardReset();
   bindBarScroll();
+  bindTitleBar();
   bindDetailSwipe();
   bindPagers();
   bindCalendars();

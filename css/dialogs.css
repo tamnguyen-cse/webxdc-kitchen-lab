@@ -1,5 +1,9 @@
 /* ---------- dialogs: centred cards on wide screens, bottom sheets on phones ---------- */
 dialog {
+  /* the safe area keeps a dialog clear of the status bar and of a messenger's floating title
+     bar buttons (Snaptic's Close and menu, which take the top inset in landscape too) */
+  inset: calc(24px + var(--safe-t)) calc(16px + env(safe-area-inset-right, 0px))
+    calc(24px + var(--safe-b)) calc(16px + env(safe-area-inset-left, 0px));
   margin: auto;
   padding: 0;
   border: none;
@@ -140,12 +144,18 @@ dialog.askdlg {
   color: #fff;
 }
 dialog.peek {
-  width: min(960px, 92vw);
-  max-height: 90vh;
+  width: min(
+    960px,
+    calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+  max-height: calc(100vh - 48px - var(--safe-t) - var(--safe-b));
 }
 dialog.small {
-  width: min(540px, 92vw);
-  max-height: 85vh;
+  width: min(
+    540px,
+    calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+  max-height: calc(100vh - 48px - var(--safe-t) - var(--safe-b));
 }
 .dlg-body {
   max-height: inherit;

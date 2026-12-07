@@ -68,11 +68,18 @@ function guideHtml() {
 // ---------- info sheets (About, Help) ----------
 // Read-only dialogs over Settings: a bottom sheet on phones that a swipe down closes
 // (js/phone-bars.js), a centred dialog on wider screens. No editing, so nothing to save.
+let tabBeforeSettings = "recipes";
 function openSettings() {
   if (document.querySelector("dialog[open]")) return;
+  if (tab !== "settings") tabBeforeSettings = tab;
   tab = "settings";
   render();
   window.scrollTo(0, 0);
+}
+function closeSettings() {
+  if (document.querySelector("dialog[open]") || tab !== "settings") return;
+  tab = tabBeforeSettings;
+  render();
 }
 function openInfo(name) {
   if (document.querySelector("dialog[open]")) return;
