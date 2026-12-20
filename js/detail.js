@@ -1,33 +1,5 @@
 "use strict";
-// ---------- detail popup ----------
-const EMPTY = '<span class="dim">Empty</span>';
-// Line icons for property rows, drawn like the text glyphs beside them (grey, one weight).
-// Static rows in index.html name theirs with <i data-ic="…">, filled in by paintIcons().
-const svgIc = (d) =>
-  `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" ` +
-  `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const IC = {
-  prep: svgIc('<circle cx="8" cy="9" r="5.2"/><path d="M8 9V6.4M6.4 2h3.2M8 2v1.8"/>'),
-  cook: svgIc(
-    '<path d="M8 14.5c-2.5 0-4.4-1.8-4.4-4.2 0-2.7 2.1-3.9 2.6-6.8 1.6 1 2.5 2.6 2.5 4 .6-.4 1-1.2 1.1-2 1.6 1.2 2.8 2.9 2.8 4.8 0 2.4-1.9 4.2-4.6 4.2z"/>',
-  ),
-  nutrition: svgIc(
-    '<path d="M8 5.2C7 4.2 3.5 3.9 3.5 7.6c0 3.2 2 6.4 3.3 6.4.5 0 .8-.3 1.2-.3s.7.3 1.2.3c1.3 0 3.3-3.2 3.3-6.4 0-3.7-3.5-3.4-4.5-2.4zM8 5.2c0-1.5.6-2.6 2-3.2"/>',
-  ),
-  serving: svgIc('<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/>'),
-  protein: svgIc('<path d="M8 2c2.5 0 4.5 3.6 4.5 6.6a4.5 4.5 0 0 1-9 0C3.5 5.6 5.5 2 8 2z"/>'),
-  carb: svgIc(
-    '<path d="M8 14.5V5M8 7.5C6.4 7.2 5.4 6.1 5.4 4.4 7 4.6 8 5.7 8 7.5zm0 0c1.6-.3 2.6-1.4 2.6-3.1C9 4.6 8 5.7 8 7.5zm0 3.5c-1.6-.3-2.6-1.4-2.6-3.1C7 8.1 8 9.2 8 11zm0 0c1.6-.3 2.6-1.4 2.6-3.1C9 8.1 8 9.2 8 11zM8 5V2"/>',
-  ),
-  fat: svgIc('<path d="M8 2.2c2.4 3 4 5.1 4 7.4a4 4 0 0 1-8 0c0-2.3 1.6-4.4 4-7.4z"/>'),
-  image: svgIc(
-    '<rect x="1.8" y="4.5" width="12.4" height="9" rx="1.6"/><circle cx="8" cy="9" r="2.3"/><path d="M5.6 4.5l1-2h2.8l1 2"/>',
-  ),
-};
-function paintIcons(root) {
-  root.querySelectorAll("i[data-ic]").forEach((el) => (el.innerHTML = IC[el.dataset.ic] || ""));
-}
-// "↗ youtube.com" for a reference URL; anything that is not a web address shows as plain text.
+// Kitchen Lab — read-only detail dialog ("view"), duplicate, Plan → Log, and image viewer ("img").
 function refLink(url) {
   const u = String(url || "").trim();
   if (!u) return "";
@@ -37,126 +9,87 @@ function refLink(url) {
     if (parsed.protocol === "http:" || parsed.protocol === "https:")
       host = parsed.hostname.replace(/^www\./, "");
   } catch (e) {
-    /* not a URL: shown as text below */
+    /* not a URL: shown as plain text */
   }
   return host
-    ? `<a class="ref-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(u)}">↗ ${esc(host)}</a>`
+    ? `<a class="vlink" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(u)}">↗ ${esc(host)}</a>`
     : esc(u);
 }
-const prop = (icon, label, value) =>
-  `<div class="prop"><div class="prop-k"><i>${icon}</i>${label}</div><div class="prop-v">${value || EMPTY}</div></div>`;
-function detailProps(x) {
+
+function detailPropsHtml(col, x) {
   const tags = (x.tags || []).length
     ? `<span class="pills">${x.tags.map((t) => pill(t)).join("")}</span>`
     : "";
   const rows = [];
-  if (isMealTab(tab)) {
+  if (isMealTab(col)) {
     const nn = mealDayNutrition(x.meals);
     rows.push(
-      prop(IC.serving, "Meals", x.meals && x.meals.length ? plural(x.meals.length, "meal") : ""),
-      prop(
-        IC.nutrition,
+      P.prop("Meals", x.meals && x.meals.length ? P.plural(x.meals.length, "meal") : "", IC.serving),
+      P.prop(
         "Nutrition",
         nn.known
           ? `${fmtMacros(nn)} · ≈ ${Math.round(nn.kcal)} kcal` +
-              (nn.missing ? ` <span class="dim">(${nn.missing} without nutrition info)</span>` : "")
+              (nn.missing ? ` <span class="hint">(${nn.missing} without nutrition info)</span>` : "")
           : "",
+        IC.nutrition,
       ),
     );
-  } else if (tab === "ingredients") {
+  } else if (col === "ingredients") {
     const sp = stdPrice(x);
     const rawSp = parseFloat(x.std_price);
     const spText =
       sp != null
         ? `${eur(sp)} / ${unitBase(x.unit)}`
         : rawSp > 0
-          ? `${eur(rawSp)} <span class="dim">(select l, kg or pcs)</span>`
+          ? `${eur(rawSp)} <span class="hint">(select l, kg or pcs)</span>`
           : "";
     rows.push(
-      prop("▾", "Category", x.category && optPill(tab, x.category)),
-      prop("▾", "Unit", x.unit && esc(x.unit)),
-      prop("€", "Standard price", spText),
-      prop(
-        IC.nutrition,
+      P.prop("Category", x.category && optPill(col, x.category), "▾"),
+      P.prop("Unit", x.unit && esc(x.unit), "▾"),
+      P.prop("Standard price", spText, "€"),
+      P.prop(
         "Nutrition",
         hasNutrition(x.nutrition)
           ? `${fmtMacros(x.nutrition)} · ≈ ${Math.round(kcalOf(x.nutrition))} kcal ` +
-              `<span class="dim">${nutrBasisLabel(x)}</span>`
+              `<span class="hint">${nutrBasisLabel(x)}</span>`
           : "",
+        IC.nutrition,
       ),
     );
   } else {
     const { tot, missing } = recipeTotals(x.ingredients);
-    const miss = missing ? ` <span class="dim">(${missing} without price info)</span>` : "";
+    const miss = missing ? ` <span class="hint">(${missing} without price info)</span>` : "";
     const nn = recipeNutrition(x.ingredients);
     const nmiss = nn.missing
-      ? ` <span class="dim">(${nn.missing} without nutrition info)</span>`
+      ? ` <span class="hint">(${nn.missing} without nutrition info)</span>`
       : "";
     const serv = parseFloat(x.servings);
     const perServ =
       nn.known && serv > 0 && serv !== 1
-        ? ` <span class="dim">(≈ ${Math.round(nn.kcal / serv)} kcal / serving)</span>`
+        ? ` <span class="hint">(≈ ${Math.round(nn.kcal / serv)} kcal / serving)</span>`
         : "";
-    // derived from the rows and the ingredients' current price / nutrition; ↻ recomputes them
     const refresh =
-      `<button type="button" class="icon-btn mini" id="detail-refresh" ` +
+      `<button type="button" class="iconbtn mini" id="detail-refresh" ` +
       `title="Recompute total price and nutrition" aria-label="Recompute total price and nutrition">↻</button>`;
     rows.push(
-      prop("▾", "Cuisine", x.cuisine && optPill(tab, x.cuisine)),
-      prop("#", "Servings", x.servings && esc(x.servings)),
-      prop(IC.prep, "Prep", x.time && `${esc(x.time.prep_min || 0)} min`),
-      prop(IC.cook, "Cook", x.time && `${esc(x.time.cook_min || 0)} min`),
-      prop("€", "Total price", `<span>${eur(tot) + miss}</span>${x.archived ? "" : refresh}`),
-      prop(IC.nutrition, "Nutrition", nn.known ? fmtNutrLine(nn) + perServ + nmiss : ""),
-      prop("↗", "Reference", refLink(x.reference)),
+      P.prop("Cuisine", x.cuisine && optPill(col, x.cuisine), "▾"),
+      P.prop("Servings", x.servings && esc(x.servings), "#"),
+      P.prop("Prep", x.time && `${esc(x.time.prep_min || 0)} min`, IC.prep),
+      P.prop("Cook", x.time && `${esc(x.time.cook_min || 0)} min`, IC.cook),
+      P.prop("Total price", `<span>${eur(tot) + miss}</span>${x.archived ? "" : refresh}`, "€"),
+      P.prop("Nutrition", nn.known ? fmtNutrLine(nn) + perServ + nmiss : "", IC.nutrition),
+      P.prop("Reference", refLink(x.reference), "↗"),
     );
   }
-  if (!isMealTab(tab)) rows.push(prop("≣", "Tags", tags));
+  if (!isMealTab(col)) rows.push(P.prop("Tags", tags, "≣"));
   rows.push(
-    prop("◷", "Created", x.created && esc(x.created)),
-    prop("◷", "Updated", esc(x.updated || x.created || "")),
+    P.prop("Created", x.created && esc(x.created), "◷"),
+    P.prop("Updated", esc(x.updated || x.created || ""), "◷"),
   );
-  return rows.join("");
+  return `<div class="props">${rows.join("")}</div>`;
 }
-function detailBody(x) {
-  if (isMealTab(tab)) return mealBody(x);
-  let body = "";
-  if (x.notes)
-    body += `<h3 class="blk-h">Description</h3><p class="blk-p">${esc(x.notes).replace(/\n/g, "<br>")}</p>`;
-  if (tab === "ingredients") {
-    body += nutrBody(x);
-    body += usedInBody(x);
-  }
-  if (tab === "recipes") {
-    const ingLi = ({ r: it }) => {
-      const amt = it.amount ? `<span class="ing-amt">${esc(it.amount)}${it.unit ? " " + esc(it.unit) : ""}</span>` : "";
-      return `<li><span class="ing-main">${esc(it.item)}${it.note ? ` <span class="dim">— ${esc(it.note)}</span>` : ""}</span>${amt}</li>`;
-    };
-    body += `<h3 class="blk-h">Ingredients</h3>${ingGroups(x.ingredients)
-      .map(
-        (g) =>
-          (g.name ? `<h4 class="ing-group-h">${esc(g.name)}</h4>` : "") +
-          `<ol class="ing-list">${g.rows.map(ingLi).join("")}</ol>`,
-      )
-      .join("")}`;
-    body += recipeNutrBody(x.ingredients, x.servings);
-    body += `<h3 class="blk-h">Steps</h3><ol>${(x.steps || []).map((s) => `<li>${esc(s).replace(/\n/g, "<br>")}</li>`).join("")}</ol>`;
-    if ((x.experiment_log || []).length) {
-      body += `<h3 class="blk-h">Experiments</h3><ol class="exp-list">${x.experiment_log
-        .map(
-          (e) => `<li><div class="exp-item">
-                  <span class="exp-date">${esc(e.date || "")}</span> ${e.status ? pill(e.status, STATUS_COLORS[e.status]) : ""}
-                  ${e.note ? `<div>${esc(e.note)}</div>` : ""}
-                  ${e.img ? `<img src="${e.img}" alt="experiment image" onclick="viewImg(this.src)">` : ""}
-                </div></li>`,
-        )
-        .join("")}</ol>`;
-    }
-  }
-  return body;
-}
-// Nutrition block of an ingredient detail: the macros for the basis plus every micro entry.
-function nutrBody(ing) {
+
+function nutrBodyHtml(ing) {
   const n = ing.nutrition;
   if (!hasNutrition(n)) return "";
   const items = [];
@@ -173,14 +106,12 @@ function nutrBody(ing) {
     );
   });
   return (
-    `<h3 class="blk-h">Nutrition <span class="dim">${nutrBasisLabel(ing)}</span></h3>` +
-    `<ol class="ing-list">${items.join("")}</ol>`
+    `<h3 class="view-h">Nutrition <span class="hint">${nutrBasisLabel(ing)}</span></h3>` +
+    `<ol class="detail-ol ing-list">${items.join("")}</ol>`
   );
 }
-// Nutrition block of a recipe detail: totals derived from the rows' amounts × each ingredient's
-// nutrition, with the summed micro entries underneath and a Per serving / Whole recipe toggle
-// that opens on Per serving.
-function recipeNutrItems(n, f) {
+
+function recipeNutrItemsHtml(n, f) {
   const k = f || 1;
   const items = [];
   const add = (label, val) =>
@@ -194,50 +125,52 @@ function recipeNutrItems(n, f) {
   );
   return items.join("");
 }
-function recipeNutrBody(rows, servings) {
+
+function recipeNutrBodyHtml(rows, servings, activeScope) {
   const n = recipeNutrition(rows);
   if (!n.known) return "";
   const serv = parseFloat(servings);
   const hasServ = serv > 0 && serv !== 1;
+  const mode = hasServ && activeScope === "whole" ? "whole" : hasServ ? "serving" : "whole";
   const scope = hasServ
     ? `<span class="seg-mini" role="group" aria-label="Nutrition scope">` +
-      `<button type="button" class="on" data-nutr-scope="serving">Per serving (1/${esc(String(serv))})</button>` +
-      `<button type="button" data-nutr-scope="whole">Whole recipe</button>` +
+      `<button type="button" class="${mode === "serving" ? "on" : ""}" data-nutr-scope="serving">Per serving (1/${esc(String(serv))})</button>` +
+      `<button type="button" class="${mode === "whole" ? "on" : ""}" data-nutr-scope="whole">Whole recipe</button>` +
       `</span>`
-    : `<span class="dim">whole recipe</span>`;
+    : `<span class="hint">whole recipe</span>`;
   let note = "";
   if (n.missing)
-    note += `<p class="blk-p dim">${n.missing} ingredient(s) without nutrition info.</p>`;
+    note += `<p class="view-p hint">${n.missing} ingredient(s) without nutrition info.</p>`;
   if (n.raw.length)
-    note += `<p class="blk-p dim">Not summed (no amount or name): ${n.raw.map(esc).join(", ")}</p>`;
+    note += `<p class="view-p hint">Not summed (no amount or name): ${n.raw.map(esc).join(", ")}</p>`;
   return (
-    `<h3 class="blk-h">Nutrition ${scope}</h3>` +
-    `<ol class="ing-list" id="detail-nutr-list">${recipeNutrItems(n, hasServ ? 1 / serv : 1)}</ol>` +
+    `<h3 class="view-h">Nutrition ${scope}</h3>` +
+    `<ol class="detail-ol ing-list" id="detail-nutr-list">${recipeNutrItemsHtml(n, mode === "serving" ? 1 / serv : 1)}</ol>` +
     note
   );
 }
-// Meals block of a plan/log day: every row with its scaled nutrition, then the day total.
-function mealBody(day) {
+
+function mealBodyHtml(day) {
   const meals = day.meals || [];
   const rows = meals.filter((m) => m.recipe || m.slot || m.note);
   if (!rows.length)
-    return `<h3 class="blk-h">Meals</h3><p class="blk-p dim">No meals yet — click Edit to add some.</p>`;
+    return `<h3 class="view-h">Meals</h3><p class="view-p hint">No meals yet — click Edit to add some.</p>`;
   const items = rows
     .map((m) => {
       const rec = recipeByName(m.recipe);
       const e = mealEntryNutrition(m);
       const slot = m.slot ? pill(m.slot) : "";
       const name = rec
-        ? `<button type="button" class="link-btn" onclick="openRecipe('${esc(rec.id)}')">${esc(m.recipe)}</button>`
+        ? `<button type="button" class="link-btn" data-open-recipe="${esc(rec.id)}">${esc(m.recipe)}</button>`
         : m.recipe
-          ? esc(m.recipe) + ` <span class="dim">(recipe not found)</span>`
-          : '<span class="dim">—</span>';
-      const note = m.note ? ` <span class="dim">— ${esc(m.note)}</span>` : "";
+          ? esc(m.recipe) + ` <span class="hint">(recipe not found)</span>`
+          : '<span class="hint">—</span>';
+      const note = m.note ? ` <span class="hint">— ${esc(m.note)}</span>` : "";
       const serv =
         m.servings !== "" && m.servings != null && !isNaN(parseFloat(m.servings))
-          ? plural(parseFloat(m.servings), "serving")
+          ? P.plural(parseFloat(m.servings), "serving")
           : rec
-            ? plural(parseFloat(rec.servings) || 1, "serving") + " (whole)"
+            ? P.plural(parseFloat(rec.servings) || 1, "serving") + " (whole)"
             : "";
       const right = [serv ? esc(serv) : "", e ? "≈ " + Math.round(e.kcal) + " kcal" : ""]
         .filter(Boolean)
@@ -246,8 +179,8 @@ function mealBody(day) {
     })
     .join("");
   let body =
-    `<h3 class="blk-h">Meals<span class="dim">${plural(meals.length, "meal")}</span></h3>` +
-    `<ol class="ing-list">${items}</ol>`;
+    `<h3 class="view-h">Meals <span class="hint">${P.plural(meals.length, "meal")}</span></h3>` +
+    `<ol class="detail-ol ing-list">${items}</ol>`;
   const nn = mealDayNutrition(meals);
   if (nn.known) {
     const tot = [];
@@ -258,125 +191,257 @@ function mealBody(day) {
     add("Fat", fmtNum(nn.fat) + " g");
     add("Energy", "≈ " + Math.round(nn.kcal) + " kcal");
     body +=
-      `<h3 class="blk-h">Nutrition <span class="dim">whole day</span></h3>` +
-      `<ol class="ing-list">${tot.join("")}</ol>`;
+      `<h3 class="view-h">Nutrition <span class="hint">whole day</span></h3>` +
+      `<ol class="detail-ol ing-list">${tot.join("")}</ol>`;
     if (nn.missing)
-      body += `<p class="blk-p dim">${nn.missing} meal(s) without nutrition info.</p>`;
+      body += `<p class="view-p hint">${nn.missing} meal(s) without nutrition info.</p>`;
   }
   return body;
 }
-// Recipes whose rows resolve to this ingredient by name, the same match the price total uses.
-function usedInBody(ing) {
+
+function usedInBodyHtml(ing) {
   const uses = [];
-  for (const rec of S.recipes) {
+  for (const rec of P.state.recipes) {
     const rows = (rec.ingredients || []).map((r) => (typeof r === "string" ? { item: r } : r || {}));
     const hits = rows.filter((r) => ingByName(r.item) === ing);
     if (hits.length) uses.push({ rec, hits });
   }
-  const head = `<h3 class="blk-h">Used in recipes<span class="dim">${uses.length}</span></h3>`;
-  if (!uses.length) return head + `<p class="blk-p dim">Not used in any recipe yet.</p>`;
+  const head = `<h3 class="view-h">Used in recipes <span class="hint">${uses.length}</span></h3>`;
+  if (!uses.length) return head + `<p class="view-p hint">Not used in any recipe yet.</p>`;
   const items = uses
     .sort((a, b) => String(a.rec.name).localeCompare(String(b.rec.name)))
     .map(({ rec, hits }) => {
       const amt = hits
         .map((r) => (r.amount ? `${esc(r.amount)}${r.unit ? " " + esc(r.unit) : ""}` : "as needed"))
         .join(" + ");
-      return `<li><span class="ing-main"><button type="button" class="link-btn"
-        onclick="openRecipe('${esc(rec.id)}')">${esc(rec.name || "Untitled")}</button></span>
-        <span class="ing-amt">${amt}</span></li>`;
+      return (
+        `<li><span class="ing-main"><button type="button" class="link-btn" data-open-recipe="${esc(rec.id)}">` +
+        `${esc(rec.name || "Untitled")}</button></span><span class="ing-amt">${amt}</span></li>`
+      );
     })
     .join("");
-  return head + `<ol class="ing-list">${items}</ol>`;
+  return head + `<ol class="detail-ol ing-list">${items}</ol>`;
 }
-// Jump from an ingredient's detail to a recipe's detail (switches to the Recipes tab,
-// keeping #detaildlg open so the sheet updates in place without replaying its entrance).
-window.openRecipe = (id) => {
-  if (!S.recipes.some((r) => r.id === id)) return;
-  document.querySelector('.tab[data-tab="recipes"]').click();
-  showDetail(id);
-};
-// Plan → Log: copy the planned day into the meal log (append if that date is already
-// logged), then jump to the Log tab and open the day in the same dialog.
-window.logPlanDay = async () => {
-  const plan = S.meal_plan.find((x) => x.id === detailId);
+
+function detailBodyHtml(col, x, nutrScope) {
+  if (isMealTab(col)) return mealBodyHtml(x);
+  let body = "";
+  if (x.notes)
+    body += `<h3 class="view-h">Description</h3><div class="view-p">${esc(x.notes)}</div>`;
+  if (col === "ingredients") {
+    body += nutrBodyHtml(x);
+    body += usedInBodyHtml(x);
+  }
+  if (col === "recipes") {
+    const ingLi = ({ r: it }) => {
+      const amt = it.amount
+        ? `<span class="ing-amt">${esc(it.amount)}${it.unit ? " " + esc(it.unit) : ""}</span>`
+        : "";
+      return (
+        `<li><span class="ing-main">${esc(it.item)}` +
+        `${it.note ? ` <span class="hint">— ${esc(it.note)}</span>` : ""}</span>${amt}</li>`
+      );
+    };
+    body +=
+      `<h3 class="view-h">Ingredients</h3>` +
+      ingGroups(x.ingredients)
+        .map(
+          (g) =>
+            (g.name ? `<h4 class="ing-group-h">${esc(g.name)}</h4>` : "") +
+            `<ol class="detail-ol ing-list">${g.rows.map(ingLi).join("")}</ol>`,
+        )
+        .join("");
+    body += recipeNutrBodyHtml(x.ingredients, x.servings, nutrScope);
+    body +=
+      `<h3 class="view-h">Steps</h3><ol class="detail-ol">` +
+      (x.steps || []).map((s) => `<li>${esc(s).replace(/\n/g, "<br>")}</li>`).join("") +
+      `</ol>`;
+    if ((x.experiment_log || []).length) {
+      body +=
+        `<h3 class="view-h">Experiments</h3><ol class="detail-ol exp-list">` +
+        x.experiment_log
+          .map(
+            (e) =>
+              `<li><div class="exp-item"><span class="exp-date">${esc(e.date || "")}</span> ` +
+              (e.status ? pill(e.status, STATUS_COLORS[e.status]) : "") +
+              (e.note ? `<div>${esc(e.note)}</div>` : "") +
+              (e.img ? `<img src="${e.img}" alt="experiment image" data-view-img="1">` : "") +
+              `</div></li>`,
+          )
+          .join("") +
+        `</ol>`;
+    }
+  }
+  return body;
+}
+
+function viewHtml(d) {
+  const x = P.byId(d.col, d.id);
+  if (!x) return "";
+  const arch = !!x.archived;
+  const body =
+    (arch
+      ? `<div class="card banner"><span class="pill tag-gray">Archived ${esc(x.archived)}</span>` +
+        `<span class="hint">Hidden from lists and pickers. Restore it to edit or use it again.</span></div>`
+      : "") +
+    detailPropsHtml(d.col, x) +
+    detailBodyHtml(d.col, x, d.nutrScope);
+  const bar = arch
+    ? `<button class="btn ghost danger" data-act="delete">Delete forever</button>` +
+      `<button class="btn primary" data-act="restore">Restore</button>`
+    : `<button class="btn ghost" data-act="edit">Edit</button>` +
+      `<button class="btn ghost" data-kact="copy" title="Duplicate (D)">Duplicate</button>` +
+      `<button class="btn ghost danger" data-act="delete">Delete</button>`;
+  let extra = "";
+  if (!arch && d.col === "recipes") {
+    const favLabel = x.favorite ? "Remove from favorites" : "Add to favorites";
+    extra =
+      `<button class="btn ghost" data-kact="exp" title="Add experiment (N)">＋ Experiment</button>` +
+      `<button class="btn ghost" data-kact="scale" title="Scale to the amount you have (S)">Scale</button>` +
+      `<button class="btn ghost fav-btn${x.favorite ? " on" : ""}" data-kact="fav" title="${favLabel} (F)">` +
+      `${x.favorite ? "★ Favorite" : "☆ Favorite"}</button>`;
+  } else if (!arch && d.col === "meal_plan") {
+    extra = `<button class="btn ghost" data-kact="log" title="Copy this planned day into the meal log">→ Log</button>`;
+  }
+  return P.modalWrap({
+    crumb: PAGES[d.col] + (arch ? " / Archive" : ""),
+    title: x.name || "Untitled",
+    body,
+    bar,
+    extra,
+  });
+}
+
+function duplicateItem(col, id) {
+  const src = P.byId(col, id);
+  if (!src) return;
+  const copy = P.clone(src);
+  copy.id = nextId(col);
+  copy.name = (src.name || "") + " (copy)";
+  copy.created = P.today();
+  copy.updated = P.today();
+  delete copy.favorite;
+  P.state[col].push(copy);
+  P.reveal(copy.id);
+  P.save();
+  P.open("view", { col, id: copy.id });
+  openEditor(col, copy.id, true);
+}
+
+async function logPlanDay(planId) {
+  const plan = P.byId("meal_plan", planId);
   if (!plan) return;
   const meals = (plan.meals || []).map((m) => ({ ...m }));
   if (!meals.length) {
-    tell("This planned day has no meals to copy.");
+    P.tell("This planned day has no meals to copy.");
     return;
   }
-  let day = S.meal_log.find((x) => x.date === plan.date);
+  let day = P.state.meal_log.find((x) => x.date === plan.date);
   if (day) {
-    const msg = `A meal log for ${plan.date} already exists. Add the ${plural(meals.length, "planned meal")} to it?`;
-    if (!(await ask(msg, "Add meals"))) return;
+    const msg = `A meal log for ${plan.date} already exists. Add the ${P.plural(meals.length, "planned meal")} to it?`;
+    if (!(await P.ask(msg, "Add meals"))) return;
     day.meals = [...day.meals, ...meals];
-    day.updated = today();
+    day.updated = P.today();
   } else {
     day = {
       id: nextId("meal_log"),
       date: plan.date,
       name: plan.date,
       meals,
-      created: today(),
-      updated: today(),
+      created: P.today(),
+      updated: P.today(),
     };
-    S.meal_log.push(day);
+    P.state.meal_log.push(day);
   }
-  revealId = day.id;
-  save();
-  document.querySelector('.tab[data-tab="meal_log"]').click();
-  showDetail(day.id);
-};
-let detailId = null;
-function paintDetail(x) {
-  document.getElementById("detail-crumb").textContent = PAGES[tab];
-  document.getElementById("detail-head-title").textContent = x.name || "Untitled";
-  document.getElementById("detail-crumb").textContent += x.archived ? " / Archive" : "";
-  document.getElementById("detail-props").innerHTML =
-    (x.archived
-      ? `<div class="archived-note">${pill("Archived " + x.archived, "gray")}` +
-        `<span class="dim">Hidden from lists and pickers. Restore it to edit or use it again.</span></div>`
-      : "") + detailProps(x);
-  document.getElementById("detail-content").innerHTML = detailBody(x);
-  const refresh = document.getElementById("detail-refresh");
-  if (refresh) refresh.onclick = () => paintDetail(S.recipes.find((r) => r.id === x.id) || x);
-  // an archived entry is read-only: Restore and Delete forever only
-  const arch = !!x.archived;
-  document.getElementById("detail-exp").hidden = arch || tab !== "recipes";
-  document.getElementById("detail-scale").hidden = arch || tab !== "recipes";
-  document.getElementById("detail-log").hidden = arch || tab !== "meal_plan";
-  const fav = document.getElementById("detail-fav");
-  fav.hidden = arch || tab !== "recipes";
-  fav.textContent = x.favorite ? "★ Favorite" : "☆ Favorite";
-  fav.classList.toggle("on", !!x.favorite);
-  fav.title = (x.favorite ? "Remove from favorites" : "Add to favorites") + " (F)";
-  ["detail-edit", "detail-copy"].forEach((id) => (document.getElementById(id).hidden = arch));
-  document.getElementById("detail-restore").hidden = !arch;
-  document.getElementById("detail-del").textContent = arch ? "Delete forever" : "Delete";
-  const extra = document.getElementById("detail-extra");
-  extra.hidden = [...extra.children].every((b) => b.hidden);
+  P.reveal(day.id);
+  P.save();
+  P.close();
+  P.showTab("meal_log");
+  P.open("view", { col: "meal_log", id: day.id });
 }
-window.showDetail = (id, swap = false) => {
-  const x = S[tab].find((it) => it.id === id);
-  if (!x) return;
-  detailId = id;
-  paintDetail(x);
-  const dlg = document.getElementById("detaildlg");
-  const body = dlg.querySelector(":scope > .dlg-body");
-  if (body) {
-    body.scrollTop = 0;
-    body.querySelector(":scope > .dlg-bar")?.classList.remove("bar-hide");
-    if (typeof lastBodyY !== "undefined") lastBodyY.set(body, 0);
+
+function viewClick(e, d) {
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "edit") return openEditor(d.col, d.id, true);
+  if (act === "restore") return P.setArchived(P.byId(d.col, d.id), false);
+  if (act === "delete") return deleteItem(d.col, d.id);
+
+  const kact = e.target.closest("[data-kact]")?.dataset.kact;
+  if (kact === "copy") return duplicateItem(d.col, d.id);
+  if (kact === "exp") return openNewExperiment(d.id);
+  if (kact === "scale") return openScale(d.id);
+  if (kact === "fav") return toggleFav(d.id);
+  if (kact === "log") return logPlanDay(d.id);
+
+  if (e.target.closest("#detail-refresh")) return P.renderModal();
+
+  const scopeBtn = e.target.closest("[data-nutr-scope]");
+  if (scopeBtn && d.col === "recipes") {
+    const rec = P.byId("recipes", d.id);
+    const list = P.$("#detail-nutr-list");
+    if (!rec || !list) return;
+    d.nutrScope = scopeBtn.dataset.nutrScope;
+    const serv = parseFloat(rec.servings);
+    const f = d.nutrScope === "serving" && serv > 0 ? 1 / serv : 1;
+    scopeBtn.parentElement
+      .querySelectorAll("button")
+      .forEach((b) => b.classList.toggle("on", b === scopeBtn));
+    list.innerHTML = recipeNutrItemsHtml(recipeNutrition(rec.ingredients), f);
+    return;
   }
-  if (!dlg.open) {
-    dlg.classList.toggle("no-anim", !!swap);
-    dlg.showModal();
+
+  const openRec = e.target.closest("[data-open-recipe]");
+  if (openRec) {
+    const recId = openRec.dataset.openRecipe;
+    if (!P.byId("recipes", recId)) return;
+    P.close();
+    P.showTab("recipes");
+    P.open("view", { col: "recipes", id: recId });
+    return;
   }
-};
-window.viewImg = (src) => {
-  document.getElementById("imgdlg-img").src = src;
-  document.getElementById("imgdlg-meta").textContent = "Read-only view";
-  document.getElementById("imgdlg-remove").style.display = "none";
-  document.getElementById("imgdlg-replace").style.display = "none";
-  document.getElementById("imgdlg").showModal();
-};
+
+  const img = e.target.closest("[data-view-img]");
+  if (img) openImgViewer({ src: img.src, readOnly: true });
+}
+
+// ---------- experiment image viewer dialog ("img") ----------
+function openImgViewer(opts) {
+  const cur = P.dialog();
+  if (cur && (cur.kind === "edit" || cur.kind === "newexp")) cur.hadSubDialog = true;
+  P.open("img", opts, { back: !!cur });
+}
+
+function imgHtml(d) {
+  const foot = d.readOnly
+    ? `<div class="img-foot"><button type="button" class="btn primary" data-close="1">Close</button></div>`
+    : `<div class="img-foot">` +
+      `<button type="button" class="btn ghost danger" id="img-remove">Remove image</button>` +
+      `<button type="button" class="btn" id="img-replace">Replace</button>` +
+      `<button type="button" class="btn primary" data-close="1">Close</button>` +
+      `</div><input type="file" id="img-replace-input" accept="image/*" hidden>`;
+  const body =
+    `<div class="hint">${esc(d.meta || "Read-only view")}</div>` +
+    `<img class="img-view-img" src="${d.src}" alt="Experiment image">` +
+    foot;
+  return P.modalWrap({ crumb: "Experiment image", body, size: "sm" });
+}
+
+function imgClick(e, d) {
+  if (e.target.closest("#img-remove") && d.editDialog) {
+    d.editDialog.formArrays.experiment_log[d.rowIdx].img = "";
+    P.close();
+  } else if (e.target.closest("#img-replace")) {
+    P.$("#img-replace-input")?.click();
+  }
+}
+
+function imgChange(e, d) {
+  if (e.target.id !== "img-replace-input" || !e.target.files[0]) return;
+  const f = e.target.files[0];
+  e.target.value = "";
+  downscaleImage(f, (dataUrl) => {
+    d.src = dataUrl;
+    if (d.editDialog) d.editDialog.formArrays.experiment_log[d.rowIdx].img = dataUrl;
+    P.renderModal();
+  });
+}

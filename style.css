@@ -1,16 +1,658 @@
-/* Prism theme (after app-creator): cool indigo accent on a soft blue-gray page, white
-   surfaces with hairline borders, pill buttons and chips, 18px cards, sheet-style dialogs,
-   a bottom tab bar on phones and a left rail on wide screens.
-   Rules: one file per section in css/, imported below in cascade order — later files
-   override earlier ones, so a new rule goes in the file of its section. */
-@import url("css/base.css");
-@import url("css/app-bar.css");
-@import url("css/page.css");
-@import url("css/buttons.css");
-@import url("css/pills.css");
-@import url("css/gallery.css");
-@import url("css/analytics.css");
-@import url("css/settings.css");
-@import url("css/dialogs.css");
-@import url("css/forms.css");
-@import url("css/phone.css");
+/* Kitchen Lab — Prism UI with light and dark themes (the skill's styles/prism/STYLE.md).
+   The look is the Prism adapter, css/prism.css, imported below; never edit it. Kitchen Lab's
+   own rules follow, using the library's tokens (`--acc`, `--card`, `--tag-<colour>-*` …),
+   never literal colours, so dark mode keeps working. */
+@import url("css/prism.css");
+
+/* ---------- gallery card extras (favorites, multi-line details, dates) ---------- */
+.card-fav {
+  position: absolute;
+  top: 10px;
+  right: 44px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-side);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.1s ease,
+    background 0.15s,
+    color 0.15s;
+}
+.rowcard:hover .card-fav,
+.rowcard:focus-visible .card-fav,
+.card-fav:focus-visible,
+.card-fav.on {
+  opacity: 1;
+}
+.card-fav:hover {
+  background: var(--tag-yellow-bg);
+  color: var(--tag-yellow-tx);
+}
+.card-fav.on,
+.fav-btn.on {
+  color: var(--tag-yellow-tx);
+}
+.card-fav.on {
+  background: var(--tag-yellow-bg);
+}
+.row-name.has-fav {
+  padding-right: 64px;
+}
+.card-line {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.card-line.dim {
+  color: var(--faint);
+  font-size: 12.5px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+.card-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  white-space: nowrap;
+}
+.empty {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+.card .empty {
+  padding: 8px 0;
+  text-align: left;
+}
+
+/* ---------- analytics charts ---------- */
+.stat-card .hist-row {
+  padding: 9px 2px;
+  border-radius: 0;
+}
+.stat-card .hist-row:hover {
+  background: transparent;
+}
+.stat-card .hist-row:last-child {
+  border-bottom: none;
+}
+.stat-card .hist-row span:last-child {
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cal .hist-row span:last-child {
+  white-space: nowrap;
+}
+.svg-wrap {
+  overflow-x: auto;
+}
+.svg-wrap line {
+  stroke: var(--border-strong);
+}
+.svg-wrap text {
+  fill: var(--faint);
+}
+.svg-wrap polyline {
+  stroke: var(--acc);
+}
+.svg-wrap circle,
+.svg-wrap rect {
+  fill: var(--acc);
+}
+
+/* ---------- detail view: icons, numbered lists, nutrition scope, experiments ---------- */
+.prop-k i svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+.iconbtn.mini {
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  font-size: 15px;
+  line-height: 1;
+}
+.view-h .hint {
+  font-size: 13px;
+  font-weight: 500;
+}
+.detail-ol {
+  list-style: none;
+  counter-reset: n;
+  padding: 0;
+}
+.detail-ol > li {
+  counter-increment: n;
+  position: relative;
+  padding: 3px 2px 3px 28px;
+  line-height: 1.6;
+}
+.detail-ol > li::before {
+  content: counter(n) ".";
+  position: absolute;
+  left: 2px;
+  width: 20px;
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ing-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.ing-main {
+  flex: 1;
+  min-width: 0;
+}
+.ing-amt {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.seg-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--bg-side);
+  vertical-align: middle;
+}
+.seg-mini button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    color 0.18s;
+}
+.seg-mini button.on {
+  background: var(--pop);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .seg-mini button.on {
+    background: var(--bg-deep);
+  }
+}
+:root[data-theme="dark"] .seg-mini button.on {
+  background: var(--bg-deep);
+}
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-btn:hover,
+.link-btn:focus-visible {
+  color: var(--acc);
+  text-decoration-color: currentColor;
+  outline: none;
+}
+.exp-date {
+  font-weight: 500;
+  margin-right: 4px;
+}
+.exp-item img {
+  display: block;
+  max-width: 200px;
+  max-height: 140px;
+  margin-top: 6px;
+  border-radius: var(--rs);
+  box-shadow: var(--shadow-card);
+  cursor: zoom-in;
+}
+
+/* ---------- editor: date title, price unit, dynamic lists, ingredient groups ---------- */
+.modal input.name-input {
+  width: 100%;
+  height: auto;
+  font-size: 28px;
+  font-weight: 780;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  padding: 6px 10px;
+  margin: 0 0 16px -10px;
+  background: transparent;
+}
+.modal input.name-input:hover {
+  border-color: var(--border);
+}
+.modal input.name-input:focus {
+  background: transparent;
+}
+.prop-v:has(> .price-ctrl) {
+  padding: 2px 0;
+}
+.price-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.price-ctrl input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.price-unit {
+  flex: none;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+.add-row {
+  margin-top: 4px;
+}
+
+/* list editor rows (ingredients, steps, experiments, micro, meals) */
+.li-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.li-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  border-radius: var(--rs);
+}
+.li-row:hover {
+  background: var(--hover);
+}
+.li-row input,
+.li-row select,
+.li-row textarea {
+  min-width: 0;
+}
+.li-idx {
+  flex: none;
+  width: 24px;
+  height: 36px;
+  line-height: 36px;
+  text-align: right;
+  color: var(--faint);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.li-row.new {
+  opacity: 0.6;
+}
+.li-row.new:hover {
+  background: none;
+}
+.modal .li-row textarea.auto {
+  flex: 1;
+  height: auto;
+  min-height: 36px;
+  padding: 7px 12px;
+  line-height: 20px;
+  resize: none;
+  overflow: hidden;
+}
+.li-row.ing .ing-name {
+  flex: 30 1 0;
+  font-weight: 500;
+}
+.li-row.ing .ing-amt {
+  flex: 10 1 0;
+  min-width: 80px;
+}
+.li-row.ing .ing-unit {
+  flex: 12 1 0;
+  min-width: 128px;
+}
+.li-row.ing .ing-note {
+  flex: 44 1 0;
+  color: var(--muted);
+}
+.li-row .date2 {
+  flex: 0 0 150px;
+}
+.li-row .status {
+  flex: 0 0 120px;
+}
+.li-row .exp-note {
+  flex: 1;
+}
+.li-row .micro-name {
+  flex: 30 1 0;
+  font-weight: 500;
+}
+.li-row .micro-amt {
+  flex: 10 1 0;
+  min-width: 80px;
+}
+.li-row .micro-unit {
+  flex: 0 0 190px;
+}
+.li-row .meal-slot {
+  flex: 0 0 120px;
+}
+.li-row .meal-recipe {
+  flex: 30 1 0;
+  font-weight: 500;
+}
+.li-row .meal-serv {
+  flex: 8 1 0;
+  min-width: 70px;
+}
+.li-row .meal-note {
+  flex: 20 1 0;
+  color: var(--muted);
+}
+.li-btns {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+.li-row:hover .li-btns,
+.li-row:focus-within .li-btns {
+  opacity: 1;
+}
+.li-btns.ghost {
+  visibility: hidden;
+}
+.ing-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 14px;
+  padding-left: 28px;
+  border-radius: var(--rs);
+}
+.ing-group:first-child {
+  margin-top: 0;
+}
+.ing-group:hover .li-btns,
+.ing-group:focus-within .li-btns {
+  opacity: 1;
+}
+.ing-group .ing-group-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.ing-group-h {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 14px 0 2px;
+  padding: 3px 2px;
+}
+.sc-list li.sc-group {
+  display: block;
+}
+.li-btns button,
+.drag-handle {
+  border: none;
+  background: none;
+  color: var(--faint);
+  font-size: 14px;
+  line-height: 1;
+  padding: 4px 5px;
+  border-radius: var(--rs);
+  cursor: pointer;
+}
+.li-btns button:hover,
+.drag-handle:hover {
+  background: var(--press);
+  color: var(--text);
+}
+.li-btns button.del:hover {
+  color: var(--red);
+}
+.drag-handle {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.li-row.dragging {
+  opacity: 0.7;
+  background: var(--pop);
+  box-shadow: var(--shadow-card-hover);
+}
+.img-btn {
+  flex: none;
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--rs);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.img-btn:hover {
+  background: var(--press);
+  color: var(--text);
+}
+.img-btn.has {
+  background: var(--tag-green-bg);
+  color: var(--tag-green-tx);
+}
+
+/* quick-add experiment image thumbnail */
+#ne-img-box img {
+  max-width: 120px;
+  max-height: 80px;
+  border-radius: var(--rs);
+  box-shadow: var(--shadow-card);
+  cursor: zoom-in;
+}
+
+/* ---------- scale calculator ---------- */
+.sc-hint {
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+.sc-list {
+  list-style: none;
+  padding: 0;
+}
+.sc-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px;
+  line-height: 1.5;
+}
+.sc-list .ing-main {
+  flex: 1;
+  min-width: 0;
+}
+.sc-orig {
+  display: block;
+}
+.sc-qty {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sc-qty input {
+  width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sc-qty select {
+  width: 72px;
+}
+.sc-unit {
+  width: 60px;
+  padding: 0 8px;
+  color: var(--muted);
+}
+.sc-nutr-val {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.sc-list input:disabled,
+#sc-servings:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+/* ---------- image viewer ---------- */
+.img-view-img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 12px auto;
+  border-radius: var(--rs);
+}
+.img-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ---------- touch screens: always show row controls ---------- */
+@media (hover: none) {
+  .card-fav,
+  .li-btns {
+    opacity: 1;
+  }
+}
+
+/* ---------- phones: wrap multi-field rows, 40px targets ---------- */
+@media (max-width: 760px) {
+  .tab {
+    font-size: 10.5px;
+    letter-spacing: -0.015em;
+    padding: 6px 2px;
+  }
+  .prop-k {
+    flex-basis: 122px;
+  }
+  .iconbtn.mini {
+    width: 32px;
+    height: 32px;
+  }
+  .seg-mini button {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+  .card-fav {
+    width: 32px;
+    height: 32px;
+    right: 48px;
+  }
+  .row-name.has-fav {
+    padding-right: 72px;
+  }
+  .modal input.name-input {
+    font-size: 24px !important;
+  }
+  .img-btn,
+  .li-idx,
+  .li-btns {
+    height: 40px;
+    line-height: 40px;
+  }
+  .li-btns button,
+  .drag-handle {
+    padding: 9px 10px;
+  }
+  .li-row.ing,
+  .li-row.micro,
+  .li-row.meal,
+  .li-row:has(.date2) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-bottom: 8px;
+  }
+  .li-row.ing .ing-name,
+  .li-row.micro .micro-name,
+  .li-row.meal .meal-recipe {
+    flex: 1 1 calc(100% - 96px);
+  }
+  .li-row.ing .ing-amt,
+  .li-row.micro .micro-amt,
+  .li-row.meal .meal-slot,
+  .li-row.meal .meal-serv,
+  .li-row.ing .ing-unit,
+  .li-row.micro .micro-unit,
+  .li-row:has(.date2) .exp-note,
+  .li-row:has(.date2) .img-btn {
+    order: 1;
+  }
+  .li-row.ing .ing-note,
+  .li-row.meal .meal-note {
+    order: 2;
+    flex: 1 1 calc(100% - 28px);
+    margin-left: 28px;
+  }
+  .li-row.ing .ing-amt,
+  .li-row.micro .micro-amt,
+  .li-row.meal .meal-slot,
+  .li-row:has(.date2) .exp-note {
+    margin-left: 28px;
+  }
+  .li-row.ing .ing-amt,
+  .li-row.micro .micro-amt,
+  .li-row.meal .meal-serv {
+    flex: 1 1 80px;
+    min-width: 0;
+  }
+  .li-row.ing .ing-unit,
+  .li-row.micro .micro-unit,
+  .li-row.meal .meal-slot {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .li-row:has(.date2) .date2 {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  .li-row:has(.date2) .status {
+    flex: 1 1 100px;
+    min-width: 0;
+  }
+  .li-row:has(.date2) .exp-note {
+    flex: 1 1 calc(100% - 84px);
+  }
+  .modal .li-row textarea.auto {
+    min-height: 40px;
+    padding: 9px 12px;
+    line-height: 22px;
+  }
+  .sc-qty input {
+    width: 80px;
+  }
+  .sc-qty select {
+    width: 76px;
+  }
+}
