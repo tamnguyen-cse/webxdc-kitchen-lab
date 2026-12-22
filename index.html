@@ -6,160 +6,23 @@
     <meta name="color-scheme" content="light dark" />
     <title>Kitchen Lab</title>
     <link rel="icon" type="image/png" href="icon.png" />
-    <link rel="stylesheet" href="style.css" />
     <script>
-      /* apply the saved theme before first paint so the page never flashes the wrong one */
+      /* Apply the saved theme before first paint so the page never flashes the wrong one. */
       try {
         const t = localStorage.getItem("kitchen-lab-theme");
         if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-      } catch (e) {}
+      } catch (e) {
+        console.warn("Theme not read:", e);
+      }
     </script>
+    <!-- served by the messenger, never shipped: defines window.webxdc; Snaptic swaps in its own -->
+    <script  src="webxdc.js"></script>
+    <!-- the starting data of a fresh install, read before the app; the bot packs the real one -->
+    <script  src="data/seed.js"></script>
+    <script type="module" crossorigin src="script.js"></script>
+    <link rel="stylesheet" crossorigin href="style.css">
   </head>
   <body>
-    <header class="hdr">
-      <div class="hdr-left"></div>
-      <!-- the app's own title: logo + name; the page heading below names the tab -->
-      <div class="hdr-brand">
-        <img class="hdr-logo" src="icon.png" alt="" width="24" height="24" />
-        <span class="hdr-name">Kitchen Lab</span>
-      </div>
-      <div class="hdr-right">
-        <button
-          type="button"
-          class="iconbtn hdr-pill"
-          id="kbd-help"
-          title="Keyboard shortcuts (?)"
-          aria-label="Keyboard shortcuts"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
-            <path
-              d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M4 9h.01M11.5 9h.01M6 9.8h4"
-            />
-          </svg>
-        </button>
-        <!-- Settings is a page, not a tab: appearance, value lists, data on this device, about -->
-        <button
-          type="button"
-          class="iconbtn hdr-pill"
-          id="settings-btn"
-          title="Settings (,)"
-          aria-label="Settings"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="3" />
-            <path
-              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-            />
-          </svg>
-        </button>
-      </div>
-    </header>
-    <main class="main">
-      <div class="page-head">
-        <div class="page-icon" id="page-icon" aria-hidden="true"></div>
-        <div class="page-head-text">
-          <h1 class="page-title" id="page-title">Recipes</h1>
-          <p class="page-sub" id="page-sub"></p>
-        </div>
-      </div>
-      <div class="tabbar">
-        <!-- bottom tab bar on phones, left rail from 900px; line icons: patterns.md §11 -->
-        <nav class="tabs" aria-label="Tabs">
-          <button class="tab on" data-t="recipes" title="Recipes (1)">
-            <span class="tab-ic">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 10.5h16v5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 15.5z" />
-                <path d="M2.5 10.5h19M9 4v3.5M12 3v4.5M15 4v3.5" />
-              </svg>
-            </span>
-            <span class="tab-tx">Recipes</span>
-          </button>
-          <button class="tab" data-t="ingredients" title="Ingredients (2)">
-            <span class="tab-ic">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 19.5C5 11 10 4.5 20 4.5c0 10-6.5 15-15 15z" />
-                <path d="M5 19.5l8-8" />
-              </svg>
-            </span>
-            <span class="tab-tx">Ingredients</span>
-          </button>
-          <button class="tab" data-t="meal_plan" title="Meal plan (3)">
-            <span class="tab-ic">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
-                <path d="M3.5 9.5h17M8 3v3.5M16 3v3.5M8 13.5h3M8 17h6" />
-              </svg>
-            </span>
-            <span class="tab-tx">Meal plan</span>
-          </button>
-          <button class="tab" data-t="meal_log" title="Meal log (4)">
-            <span class="tab-ic">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M7 3v5a2 2 0 0 0 4 0V3M9 3v18" />
-                <path d="M17 21V3c-1.7 1.2-2.5 3.6-2.5 6.5V13H17" />
-              </svg>
-            </span>
-            <span class="tab-tx">Meal log</span>
-          </button>
-          <button class="tab" data-t="analytics" title="Analytics (5)">
-            <span class="tab-ic">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 19.5h16" />
-                <rect x="5.5" y="11.5" width="3" height="8" rx="1" />
-                <rect x="10.5" y="6.5" width="3" height="13" rx="1" />
-                <rect x="15.5" y="9" width="3" height="10.5" rx="1" />
-              </svg>
-            </span>
-            <span class="tab-tx">Analytics</span>
-          </button>
-        </nav>
-        <div class="tab-tools" id="tab-tools"></div>
-      </div>
-      <section class="sec on" id="sec-recipes"></section>
-      <section class="sec" id="sec-ingredients"></section>
-      <section class="sec" id="sec-meal_plan"></section>
-      <section class="sec" id="sec-meal_log"></section>
-      <section class="sec" id="sec-analytics"></section>
-      <section class="sec" id="sec-settings"></section>
-    </main>
-    <datalist id="ing-options"></datalist>
-    <datalist id="rec-options"></datalist>
-    <script src="webxdc.js"></script>
-    <script src="data/seed.js"></script>
-    <!-- the Prism adapter (styles/prism/STYLE.md in the skill): never edited here -->
-    <script src="js/prism.js"></script>
-    <script src="js/helpers.js"></script>
-    <script src="js/nutrition.js"></script>
-    <script src="js/meals.js"></script>
-    <script src="js/tabs.js"></script>
-    <script src="js/analytics.js"></script>
-    <script src="js/detail.js"></script>
-    <script src="js/editor.js"></script>
-    <script src="js/quick-exp.js"></script>
-    <script src="js/scale.js"></script>
-    <script src="script.js"></script>
+    <div id="root"></div>
   </body>
 </html>
