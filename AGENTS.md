@@ -8,8 +8,8 @@ components. It runs offline inside the messenger and keeps its data on the devic
 ## Style
 
 - style: liquid-glass
-- library: bilalgursen/liquid-glass@eb79ea7
-- stamp: 2026-12-22
+- library: bilalgursen/liquid-glass@581f1af
+- stamp: 2026-12-23
 
 The `sync-app-style` skill's liquid-glass style (`styles/liquid-glass/` there): the kit in
 `src/components/liquid-glass/`, the house adapter in `src/ui/`. To update, run that skill's
@@ -42,7 +42,7 @@ pnpm xdc         # build, then pack root files + LICENSE into kitchen-lab.xdc (b
 
 | Path | What |
 |---|---|
-| `src/app.tsx` | Shell: header (or the title in Snaptic's bar row), all views (kept mounted), frosted 5-icon dock, pages and panes, toaster, ask host |
+| `src/app.tsx` | Shell: header (or the title in Snaptic's bar row), all views (kept mounted), `GlassTabBar` 5-tab dock, pages and panes, toaster, ask host |
 | `src/components/*-view.tsx` | Recipes, Ingredients, Meal plan / Meal log, Analytics, Settings |
 | `src/components/*-sheets.tsx` | Record pages (`RecordPage`), editor panes (`Sheet`), scale calculator, quick experiment & ingredient sheets, image viewer, About and Help |
 | `src/components/record-page.tsx` | Full-screen record page over the tab: Edit (or Restore) and a ⋯ menu |

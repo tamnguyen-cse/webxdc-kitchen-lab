@@ -24,9 +24,8 @@ import {
   AFTER_DIALOG_MS,
   GearIcon,
   GlassButton,
-  GlassTabs,
+  GlassTabBar,
   GlassToaster,
-  TAB_HIGHLIGHT,
   TINTED,
   TitleBar,
   toast,
@@ -291,22 +290,22 @@ export function App() {
 
       {/* Keep all views mounted so switching tabs never rebuilds WebGL glass mid-animation. */}
       <main>
-        <section hidden={tab !== "recipes"}>
+        <section role="tabpanel" aria-label="Recipes" hidden={tab !== "recipes"}>
           <RecipesView ctx={ctx} />
         </section>
-        <section hidden={tab !== "ingredients"}>
+        <section role="tabpanel" aria-label="Ingredients" hidden={tab !== "ingredients"}>
           <IngredientsView ctx={ctx} />
         </section>
-        <section hidden={tab !== "meal_plan"}>
+        <section role="tabpanel" aria-label="Meal plan" hidden={tab !== "meal_plan"}>
           <MealDaysView ctx={ctx} col="meal_plan" />
         </section>
-        <section hidden={tab !== "meal_log"}>
+        <section role="tabpanel" aria-label="Meal log" hidden={tab !== "meal_log"}>
           <MealDaysView ctx={ctx} col="meal_log" />
         </section>
-        <section hidden={tab !== "analytics"}>
+        <section role="tabpanel" aria-label="Analytics" hidden={tab !== "analytics"}>
           <AnalyticsView ctx={ctx} />
         </section>
-        <section hidden={tab !== "settings"}>
+        <section role="tabpanel" aria-label="Settings" hidden={tab !== "settings"}>
           <SettingsView ctx={ctx} onBack={glassBar ? undefined : leaveSettings} />
         </section>
       </main>
@@ -324,25 +323,16 @@ export function App() {
 
       <AskHost />
 
-      {/* One wide frosted pill floating over the page, icons alone: plain CSS frost so scrolling
-          stays smooth, opaque selected pill carried by the glass lens. */}
-      <nav
-        aria-label="Sections"
-        className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-10 flex justify-center px-2"
-      >
-        <GlassTabs
+      {/* The dock: an icon over a word for each tab, and a selection that lifts into a lens under a
+          finger and can be dragged along the bar. Its glass reaches past the bar, so
+          `overflow-x-clip` cuts it at the screen's edge. */}
+      <nav className="pointer-events-none fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-10 flex justify-center overflow-x-clip px-4">
+        <GlassTabBar
           aria-label="Sections"
-          size="lg"
-          className="w-full max-w-md justify-between !bg-white/70 p-1.5 shadow-lg ring-1 shadow-black/10 ring-black/5 backdrop-blur-xl backdrop-saturate-150 dark:!bg-neutral-900/70 dark:shadow-black/40 dark:ring-white/10 [&_svg]:!size-6 [&>[role=radio]]:h-11 [&>[role=radio]]:flex-1"
-          highlightClassName={TAB_HIGHLIGHT}
+          className="pointer-events-auto"
           value={tab === "settings" ? null : tab}
-          onValueChange={(next) => switchTab(next as MainTab)}
-          options={NAV_TABS.map((t) => ({
-            value: t.value,
-            label: "",
-            icon: t.icon,
-            "aria-label": t.label,
-          }))}
+          onValueChange={switchTab}
+          items={NAV_TABS}
         />
       </nav>
 

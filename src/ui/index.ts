@@ -32,6 +32,7 @@ export {
   SearchIcon,
 } from "@/ui/icons";
 export { usePageLock } from "@/ui/page";
+export { GlassTabBar, type GlassTabBarItem } from "@/ui/tab-bar";
 export { type HeroTone, ListTools, TabHero } from "@/ui/tab-hero";
 export { chooseTheme, currentTheme, type Theme, THEMES } from "@/ui/theme";
 export { TitleBar } from "@/ui/title-bar";
@@ -51,6 +52,7 @@ export {
   type GlassButtonProps,
   GlassCard,
   GlassSlideToConfirm,
+  GlassSurfaceProvider,
   GlassTabs,
   type GlassTabOption,
 } from "@/components/liquid-glass";
