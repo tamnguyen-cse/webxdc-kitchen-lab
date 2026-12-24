@@ -198,11 +198,11 @@ The order matters: v1 cannot read v2 data, and Snaptic must know about the new c
 
 1. On every device, let sync finish, then export a backup in **Settings → Data**. If Snaptic warned
    that a record is over 100 KiB, the backup from that device is the only full copy of it.
-2. Run `snaptic-bot review cooking-lab` and accept it. This saves a review base. Without one, review
+2. Run `snaptic-bot review kitchen-lab` and accept it. This saves a review base. Without one, review
    refuses to run after the collection list changes.
-3. In the bot's config, add `"experiments"` to `[tools.cooking-lab] collections`. Without it, all
+3. In the bot's config, add `"experiments"` to `[tools.kitchen-lab] collections`. Without it, all
    experiments sync as a single value and devices overwrite each other.
-4. Run `pnpm check` and `pnpm build`, then `pack cooking-lab`. Leave the vault's `seed.js` in v1; the
+4. Run `pnpm check` and `pnpm build`, then `pack kitchen-lab`. Leave the vault's `seed.js` in v1; the
    app converts it when loading.
 5. Open the new build and compare the recipe, ingredient and experiment counts and a few recipe
    costs with the old one. Then make one small edit: the converted data is saved and synced with
