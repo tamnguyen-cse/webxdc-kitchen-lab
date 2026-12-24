@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { confirmArchive, confirmDeleteOrArchive, tell } from "@/components/ask";
+import { type NameRef, PickCancelled, ingredientPicker } from "@/components/pick-entry";
 import { ImageViewerSheet, QuickIngredientSheet } from "@/components/recipe-extras";
 import { RecordPage } from "@/components/record-page";
 import { Sheet } from "@/components/sheet";
@@ -18,20 +19,22 @@ import {
   keyedItems,
 } from "@/components/ui";
 import {
+  type AppState,
   EXP_STATUSES,
-  type ExperimentEntry,
+  type Experiment,
   type Recipe,
   type RecipeIngredient,
   STATUS_COLORS,
-  downscaleImage,
+  experimentsOf,
   hashColor,
   ingGroups,
   live,
   nextId,
   optColor,
   optNames,
-  propagateRename,
+  parseAmount,
   recipeTotals,
+  rowName,
   usesOf,
 } from "@/lib/model";
 import { type AppCtx, type Nav, useLatest } from "@/lib/nav";
@@ -39,15 +42,20 @@ import { fmtNutrLine, recipeNutrition } from "@/lib/nutrition";
 import { UNITS, UNIT_FULL, eur, fmtNum, today } from "@/lib/units";
 import { GlassButton, GlassDialogClose, GlassTabs, TAB_HIGHLIGHT, TINTED } from "@/ui";
 
-/** Ask to archive or delete a recipe (or delete forever when archived) and apply the choice. */
+/**
+ * Ask to archive or delete a recipe and apply the choice. Delete only marks it, so meals that
+ * use it keep its name and nutrition.
+ */
 export async function runDeleteRecipe(
   ctx: AppCtx,
   rec: Recipe,
   onDone?: () => void,
 ): Promise<void> {
-  const arch = Boolean(rec.archived);
-  const uses = arch ? "" : usesOf(ctx.data, "recipes", rec);
-  const pick = await confirmDeleteOrArchive(rec.name || "Untitled", arch, uses);
+  const pick = await confirmDeleteOrArchive(rec.name || "Untitled", {
+    archived: Boolean(rec.archived),
+    linked: true,
+    uses: usesOf(ctx.data, "recipes", rec.id),
+  });
   if (pick === "archive") {
     ctx.change((draft) => {
       const target = draft.recipes.find((x) => x.id === rec.id);
@@ -57,7 +65,8 @@ export async function runDeleteRecipe(
     ctx.notify("Recipe archived");
   } else if (pick === "delete") {
     ctx.change((draft) => {
-      draft.recipes = draft.recipes.filter((x) => x.id !== rec.id);
+      const target = draft.recipes.find((x) => x.id === rec.id);
+      if (target) target.deleted = today();
     });
     onDone?.();
     ctx.notify("Recipe deleted");
@@ -107,7 +116,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     (nav?.kind === "recipe-edit" && nav.fromView)
       ? nav.id
       : null;
-  const rec = id ? ctx.data.recipes.find((x) => x.id === id) : undefined;
+  const rec = id ? ctx.data.recipes.find((x) => x.id === id && !x.deleted) : undefined;
   const open = Boolean(id && rec);
 
   if (!rec) return null;
@@ -116,6 +125,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const { tot, missing } = recipeTotals(ctx.data, rec.ingredients);
   const nn = recipeNutrition(ctx.data, rec.ingredients);
   const groups = ingGroups(rec.ingredients);
+  const experiments = experimentsOf(ctx.data, rec.id);
   const hasMultiServ = rec.servings > 0 && rec.servings !== 1;
   const activeScope = hasMultiServ ? nutrScope : "whole";
   const nutrFactor = activeScope === "serving" ? 1 / rec.servings : 1;
@@ -143,6 +153,9 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     delete copy.archived;
     ctx.change((draft) => {
       draft.recipes.push(copy);
+      for (const e of experiments) {
+        draft.experiments.push({ ...e, id: nextId("experiments"), recipe_id: copy.id });
+      }
     });
     ctx.go({ kind: "recipe-edit", id: copy.id, fromView: true });
     ctx.notify("Recipe duplicated");
@@ -169,7 +182,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const handleDelete = () => runDeleteRecipe(ctx, rec, () => ctx.go(null));
 
   const more = arch
-    ? [{ label: "Delete forever", destructive: true, run: () => void handleDelete() }]
+    ? [{ label: "Delete", destructive: true, run: () => void handleDelete() }]
     : [
         { label: "Scale", run: () => ctx.go({ kind: "scale", id: rec.id }) },
         { label: "Add experiment", run: () => ctx.go({ kind: "new-exp", id: rec.id }) },
@@ -300,11 +313,11 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
                 <Rows>
                   {g.rows.map(({ r, i }) => (
                     <div
-                      key={`${r.item}-${i}`}
+                      key={`${r.ingredient_id ?? r.item}-${i}`}
                       className="flex min-h-11 items-center justify-between gap-3 border-b border-black/5 py-1.5 last:border-b-0 dark:border-white/10"
                     >
                       <span className="min-w-0">
-                        <span className="font-medium">{r.item}</span>
+                        <span className="font-medium">{rowName(ctx.data, r)}</span>
                         {r.note && <span className="text-sm text-neutral-500"> — {r.note}</span>}
                       </span>
                       {r.amount !== "" && (
@@ -377,44 +390,42 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
           </Panel>
         )}
 
-        {rec.experiment_log.length > 0 && (
+        {experiments.length > 0 && (
           <>
             <BlockTitle>Experiments</BlockTitle>
             <div className="flex flex-col gap-2">
-              {keyedItems(rec.experiment_log, (e) => `${e.date}-${e.status}-${e.note}`).map(
-                ({ key, item: exp }) => (
-                  <Panel key={key} className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-neutral-500 tabular-nums">
-                        {exp.date}
-                      </span>
-                      {exp.status && (
-                        <Pill text={exp.status} colour={STATUS_COLORS[exp.status] ?? "gray"} />
-                      )}
-                    </div>
-                    {exp.note && <p className="text-sm whitespace-pre-line">{exp.note}</p>}
-                    {exp.img && (
-                      <button
-                        type="button"
-                        onClick={() => setViewImg(exp.img)}
-                        className="w-fit overflow-hidden rounded-xl"
-                      >
-                        <img
-                          src={exp.img}
-                          alt="Experiment photo"
-                          className="max-h-48 rounded-xl object-cover"
-                        />
-                      </button>
+              {experiments.map((exp) => (
+                <Panel key={exp.id} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-neutral-500 tabular-nums">
+                      {exp.date}
+                    </span>
+                    {exp.status && (
+                      <Pill text={exp.status} colour={STATUS_COLORS[exp.status] ?? "gray"} />
                     )}
-                  </Panel>
-                ),
-              )}
+                  </div>
+                  {exp.note && <p className="text-sm whitespace-pre-line">{exp.note}</p>}
+                  {exp.img && (
+                    <button
+                      type="button"
+                      onClick={() => setViewImg(exp.img ?? null)}
+                      className="w-fit overflow-hidden rounded-xl"
+                    >
+                      <img
+                        src={exp.img}
+                        alt="Experiment photo"
+                        className="max-h-48 rounded-xl object-cover"
+                      />
+                    </button>
+                  )}
+                </Panel>
+              ))}
             </div>
           </>
         )}
       </RecordPage>
 
-      <ImageViewerSheet src={viewImg} readOnly onClose={() => setViewImg(null)} />
+      <ImageViewerSheet src={viewImg} onClose={() => setViewImg(null)} />
     </>
   );
 }
@@ -423,6 +434,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
 
 type IngRowDraft = {
   id: number;
+  ref?: NameRef;
   item: string;
   amount: string;
   unit: string;
@@ -442,6 +454,8 @@ type StepDraft = {
 
 type ExpDraft = {
   id: number;
+  /** The saved experiment this row edits; absent on a new one. */
+  expId?: string;
   date: string;
   status: string;
   note: string;
@@ -463,7 +477,11 @@ type RecipeDraft = {
   experiments: ExpDraft[];
 };
 
-function makeRecipeDraft(rec: Recipe | undefined, defaultCuisine: string): RecipeDraft {
+function makeRecipeDraft(
+  data: AppState,
+  rec: Recipe | undefined,
+  defaultCuisine: string,
+): RecipeDraft {
   const groups: GroupDraft[] = [];
   const gidByName = new Map<string, number>();
   for (const r of rec?.ingredients ?? []) {
@@ -486,19 +504,21 @@ function makeRecipeDraft(rec: Recipe | undefined, defaultCuisine: string): Recip
     groups,
     ingredients: (rec?.ingredients ?? []).map((r, i) => ({
       id: i + 1,
-      item: r.item,
+      item: rowName(data, r),
+      ...(r.ingredient_id ? { ref: { id: r.ingredient_id, name: rowName(data, r) } } : {}),
       amount: r.amount !== "" ? String(r.amount) : "",
       unit: r.unit,
       note: r.note,
       gid: gidByName.get((r.group ?? "").trim()) ?? 0,
     })),
     steps: (rec?.steps ?? []).map((text, i) => ({ id: i + 1, text })),
-    experiments: (rec?.experiment_log ?? []).map((e, i) => ({
+    experiments: (rec ? experimentsOf(data, rec.id) : []).map((e, i) => ({
       id: i + 1,
+      expId: e.id,
       date: e.date || today(),
       status: e.status || "New",
       note: e.note,
-      img: e.img,
+      img: e.img ?? "",
     })),
   };
 }
@@ -510,6 +530,24 @@ function moveInList<T>(list: readonly T[], index: number, delta: number): T[] {
   const [item] = copy.splice(index, 1);
   copy.splice(next, 0, item);
   return copy;
+}
+
+/** Write an edited log back: rows taken out are removed, the rest updated in place or added. */
+function applyExperiments(
+  state: AppState,
+  before: readonly ExpDraft[],
+  after: readonly Experiment[],
+): void {
+  const kept = new Map(after.map((e) => [e.id, e]));
+  const gone = new Set(before.flatMap((e) => (e.expId && !kept.has(e.expId) ? [e.expId] : [])));
+  state.experiments = state.experiments
+    .filter((e) => !gone.has(e.id))
+    .map((e) => {
+      const next = kept.get(e.id);
+      kept.delete(e.id);
+      return next ?? e;
+    });
+  state.experiments.push(...kept.values());
 }
 
 function RecipeEditorForm({
@@ -525,10 +563,7 @@ function RecipeEditorForm({
 }) {
   const cuisines = useMemo(() => optNames(ctx.data, "cuisines"), [ctx.data]);
   const defaultCuisine = cuisines.includes("Other") ? "Other" : (cuisines[0] ?? "Other");
-  const initial = useMemo(
-    () => makeRecipeDraft(existing, defaultCuisine),
-    [existing, defaultCuisine],
-  );
+  const [initial] = useState(() => makeRecipeDraft(ctx.data, existing, defaultCuisine));
   const [draft, setDraft] = useState<RecipeDraft>(initial);
   const [seq, setSeq] = useState(
     Math.max(
@@ -539,16 +574,13 @@ function RecipeEditorForm({
     ) + 10,
   );
   const [quickIngOpen, setQuickIngOpen] = useState(false);
-  const [imgTargetId, setImgTargetId] = useState<number | null>(null);
   const [viewExpId, setViewExpId] = useState<number | null>(null);
-  const imgInputRef = useRef<HTMLInputElement>(null);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
   const ingNames = useMemo(
     () =>
-      live(ctx.data.ingredients)
-        .map((x) => x.name)
+      [...new Set(live(ctx.data.ingredients).map((x) => x.name))]
         .filter(Boolean)
         .toSorted((a, b) => a.localeCompare(b)),
     [ctx.data.ingredients],
@@ -586,35 +618,52 @@ function RecipeEditorForm({
     onDone(fromView && existing ? { kind: "recipe", id: existing.id } : null);
   };
 
-  const save = () => {
+  /** The typed rows with each name turned into a link where an ingredient has it. */
+  const readRows = async (): Promise<RecipeIngredient[]> => {
+    const pick = ingredientPicker(ctx.data);
+    const rows: RecipeIngredient[] = [];
+    for (const r of draft.ingredients) {
+      const item = r.item.trim();
+      if (!item) continue;
+      // One question at a time: each may open an alert.
+      // oxlint-disable-next-line no-await-in-loop
+      const id = await pick(item, r.ref);
+      const group = draft.groups.find((g) => g.id === r.gid)?.name.trim();
+      rows.push({
+        ...(id ? { ingredient_id: id } : { item }),
+        amount: parseAmount(r.amount),
+        unit: r.unit.trim(),
+        note: r.note.trim(),
+        ...(group ? { group } : {}),
+      });
+    }
+    return rows;
+  };
+
+  const save = async () => {
     const name = draft.name.trim();
     if (!name) {
       void tell("Name is required.");
       return;
     }
-    const groupName = (gid: number) => draft.groups.find((g) => g.id === gid)?.name.trim() ?? "";
-    const ingredients: RecipeIngredient[] = draft.ingredients
-      .map((r) => {
-        const row: RecipeIngredient = {
-          item: r.item.trim(),
-          amount: r.amount.trim(),
-          unit: r.unit.trim(),
-          note: r.note.trim(),
-        };
-        const g = groupName(r.gid);
-        if (g) row.group = g;
-        return row;
-      })
-      .filter((r) => r.item);
-
+    let ingredients: RecipeIngredient[];
+    try {
+      ingredients = await readRows();
+    } catch (err) {
+      if (err instanceof PickCancelled) return;
+      throw err;
+    }
     const steps = draft.steps.map((s) => s.text.trim()).filter(Boolean);
-    const experiment_log: ExperimentEntry[] = draft.experiments
+    const id = existing?.id ?? nextId("recipes");
+    const experiments: Experiment[] = draft.experiments
       .filter((e) => e.note.trim() || e.img)
       .map((e) => ({
+        id: e.expId ?? nextId("experiments"),
+        recipe_id: id,
         date: e.date || today(),
         status: e.status || "New",
         note: e.note.trim(),
-        img: e.img,
+        ...(e.img ? { img: e.img } : {}),
       }));
 
     const prep = parseInt(draft.prep_min, 10);
@@ -622,7 +671,7 @@ function RecipeEditorForm({
     const serv = parseFloat(draft.servings);
 
     const record: Recipe = {
-      id: existing?.id ?? nextId("recipes"),
+      id,
       name,
       cuisine: draft.cuisine.trim(),
       servings: Number.isFinite(serv) && serv > 0 ? serv : 1,
@@ -634,7 +683,6 @@ function RecipeEditorForm({
       notes: draft.notes.trim(),
       ingredients,
       steps,
-      experiment_log,
       tags: draft.tagsText
         .split(",")
         .map((t) => t.trim())
@@ -648,55 +696,18 @@ function RecipeEditorForm({
     ctx.change((state) => {
       if (existing) {
         const idx = state.recipes.findIndex((x) => x.id === existing.id);
-        if (idx >= 0) {
-          propagateRename(state, "recipes", state.recipes[idx].name, record.name);
-          state.recipes[idx] = record;
-        }
+        if (idx >= 0) state.recipes[idx] = record;
       } else {
         state.recipes.push(record);
       }
+      applyExperiments(state, initial.experiments, experiments);
     });
     ctx.notify(existing ? "Recipe saved" : "Recipe added");
     onDone(fromView ? { kind: "recipe", id: record.id } : null);
   };
 
   const handleDelete = async () => {
-    if (!existing) return;
-    const uses = existing.archived ? "" : usesOf(ctx.data, "recipes", existing);
-    const pick = await confirmDeleteOrArchive(
-      existing.name || "Untitled",
-      Boolean(existing.archived),
-      uses,
-    );
-    if (pick === "archive") {
-      ctx.change((state) => {
-        const target = state.recipes.find((x) => x.id === existing.id);
-        if (target) target.archived = today();
-      });
-      ctx.notify("Recipe archived");
-      onDone(null);
-    } else if (pick === "delete") {
-      ctx.change((state) => {
-        state.recipes = state.recipes.filter((x) => x.id !== existing.id);
-      });
-      ctx.notify("Recipe deleted");
-      onDone(null);
-    }
-  };
-
-  const handleExpImageUpload = async (file: File | undefined) => {
-    if (!file || imgTargetId == null) return;
-    try {
-      const dataUrl = await downscaleImage(file);
-      setDraft((d) => ({
-        ...d,
-        experiments: d.experiments.map((e) => (e.id === imgTargetId ? { ...e, img: dataUrl } : e)),
-      }));
-    } catch (err) {
-      await tell("Could not load image", err instanceof Error ? err.message : String(err));
-    } finally {
-      setImgTargetId(null);
-    }
+    if (existing) await runDeleteRecipe(ctx, existing, () => onDone(null));
   };
 
   const viewedExp =
@@ -712,7 +723,11 @@ function RecipeEditorForm({
         footer={
           <>
             <GlassDialogClose>Cancel</GlassDialogClose>
-            <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
+            <GlassButton
+              material="tinted"
+              className="bg-[#0088ff] text-white"
+              onClick={() => void save()}
+            >
               Save
             </GlassButton>
           </>
@@ -1069,7 +1084,7 @@ function RecipeEditorForm({
 
         <BlockTitle>Experiment log</BlockTitle>
         <div className="flex flex-col gap-2">
-          {draft.experiments.map((exp, idx) => (
+          {draft.experiments.map((exp) => (
             <div key={exp.id} className="flex flex-col gap-1.5 rounded-2xl bg-current/5 p-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <input
@@ -1100,20 +1115,15 @@ function RecipeEditorForm({
                   options={EXP_STATUSES.map((s) => ({ value: s, label: s }))}
                   className="w-32"
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (exp.img) {
-                      setViewExpId(exp.id);
-                    } else {
-                      setImgTargetId(exp.id);
-                      imgInputRef.current?.click();
-                    }
-                  }}
-                  className="h-10 rounded-xl bg-current/8 px-3 text-xs font-medium"
-                >
-                  {exp.img ? "View photo" : "Attach photo"}
-                </button>
+                {exp.img && (
+                  <button
+                    type="button"
+                    onClick={() => setViewExpId(exp.id)}
+                    className="h-10 rounded-xl bg-current/8 px-3 text-xs font-medium"
+                  >
+                    View photo
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-1.5">
                 <input
@@ -1130,28 +1140,6 @@ function RecipeEditorForm({
                   }
                   className={`${fieldClass} flex-1`}
                 />
-                <button
-                  type="button"
-                  aria-label="Move experiment up"
-                  disabled={idx === 0}
-                  onClick={() =>
-                    setDraft((d) => ({ ...d, experiments: moveInList(d.experiments, idx, -1) }))
-                  }
-                  className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  aria-label="Move experiment down"
-                  disabled={idx === draft.experiments.length - 1}
-                  onClick={() =>
-                    setDraft((d) => ({ ...d, experiments: moveInList(d.experiments, idx, 1) }))
-                  }
-                  className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
-                >
-                  ↓
-                </button>
                 <button
                   type="button"
                   aria-label="Remove experiment"
@@ -1186,25 +1174,14 @@ function RecipeEditorForm({
           </button>
         </div>
 
-        <input
-          ref={imgInputRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void handleExpImageUpload(file);
-          }}
-        />
-
         {existing && <DangerButton onClick={() => void handleDelete()}>Delete recipe</DangerButton>}
       </Sheet>
 
       <QuickIngredientSheet
         open={quickIngOpen}
         ctx={ctx}
-        onCreated={(name, unit) => {
+        onCreated={({ id: ingId, name, unit }) => {
+          const ref = { id: ingId, name };
           const id = nextIdNum();
           setDraft((d) => {
             const emptyIdx = d.ingredients.findIndex((r) => !r.item.trim());
@@ -1212,7 +1189,7 @@ function RecipeEditorForm({
               return {
                 ...d,
                 ingredients: d.ingredients.map((r, i) =>
-                  i === emptyIdx ? { ...r, item: name, unit: r.unit || unit } : r,
+                  i === emptyIdx ? { ...r, ref, item: name, unit: r.unit || unit } : r,
                 ),
               };
             }
@@ -1220,7 +1197,7 @@ function RecipeEditorForm({
               ...d,
               ingredients: [
                 ...d.ingredients,
-                { id, item: name, amount: "", unit, note: "", gid: 0 },
+                { id, ref, item: name, amount: "", unit, note: "", gid: 0 },
               ],
             };
           });
@@ -1229,17 +1206,8 @@ function RecipeEditorForm({
       />
 
       <ImageViewerSheet
-        src={viewedExp?.img ?? null}
+        src={viewedExp?.img || null}
         meta={viewedExp ? `${viewedExp.date} · ${viewedExp.status}` : undefined}
-        onReplace={(dataUrl) => {
-          if (viewExpId == null) return;
-          setDraft((d) => ({
-            ...d,
-            experiments: d.experiments.map((e) =>
-              e.id === viewExpId ? { ...e, img: dataUrl } : e,
-            ),
-          }));
-        }}
         onRemove={() => {
           if (viewExpId == null) return;
           setDraft((d) => ({

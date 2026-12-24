@@ -1,12 +1,22 @@
 import { Sheet } from "@/components/sheet";
 import { BlockTitle, Pill, Row, Rows } from "@/components/ui";
-import { APP_KEYS, STORAGE_KEY } from "@/lib/model";
+import { APP_KEYS, STORAGE_KEY, present } from "@/lib/model";
 import { type AppCtx, type Nav, useLatest } from "@/lib/nav";
 import { plural } from "@/lib/units";
 import { inMessenger } from "@/lib/webxdc";
 import { GlassDialogClose } from "@/ui";
 
 const CHANGES = [
+  {
+    v: "3.1.0",
+    date: "2026-12-23",
+    what:
+      "Recipes and meals now stay linked when you rename an ingredient or recipe, and names may " +
+      "repeat: the app asks which one you mean. Deleting an ingredient or recipe no longer breaks " +
+      "recipes or past meals. The meal plan and the meal log each hold one day per date. " +
+      "Experiments are listed by date, and adding photos is paused. Data from a newer version is " +
+      "refused instead of damaged. Your data is converted on opening.",
+  },
   {
     v: "3.0.0",
     date: "2026-12-20",
@@ -68,7 +78,7 @@ const CHANGES = [
 export const APP_VERSION = CHANGES[0]?.v ?? "3.0.0";
 
 const FEATURES = [
-  "Recipes: ingredients in groups, steps, experiment logs with photos, favorites, reference links, and live cost and nutrition per serving.",
+  "Recipes: ingredients in groups, steps, experiment logs, favorites, reference links, and live cost and nutrition per serving.",
   "Scale: enter the amount you have of any ingredient or the servings you want, and every other amount, price and macro follows.",
   "Ingredients: standard EUR prices per kg, l or piece, macro and micro nutrition per 100 g/ml (or 1 pcs), and where each ingredient is used.",
   "Meal plan & Meal log: plan days ahead, copy a plan straight into the log, and see daily nutrition totals.",
@@ -87,7 +97,7 @@ const HELP_STEPS: [string, string][] = [
   ],
   [
     "Cook, scale and log experiments",
-    "Tap a recipe to open its page; use the ⋯ menu to Scale to what you have on hand, mark ★ Favorite, or add an Experiment with a photo.",
+    "Tap a recipe to open its page; use the ⋯ menu to Scale to what you have on hand, mark ★ Favorite, or add an Experiment.",
   ],
   [
     "Plan and log meals",
@@ -169,8 +179,8 @@ export function AboutSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
         <Row label="Version">{APP_VERSION}</Row>
         <Row label="Runs in">{inMessenger() ? "Delta Chat (mini app)" : "Web browser"}</Row>
         <Row label="Saved data">
-          {appBytes()} · {plural(ctx.data.recipes.length, "recipe")} ·{" "}
-          {plural(ctx.data.ingredients.length, "ingredient")} ·{" "}
+          {appBytes()} · {plural(present(ctx.data.recipes).length, "recipe")} ·{" "}
+          {plural(present(ctx.data.ingredients).length, "ingredient")} ·{" "}
           {plural(ctx.data.meal_log.length, "logged day")}
         </Row>
         <Row label="Storage key">

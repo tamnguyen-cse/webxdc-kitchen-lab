@@ -14,7 +14,14 @@ export type Nav =
   | { kind: "ingredient"; id: string }
   | { kind: "ingredient-edit"; id: string | null; fromView: boolean }
   | { kind: "meal"; col: MealCollectionKey; id: string }
-  | { kind: "meal-edit"; col: MealCollectionKey; id: string | null; fromView: boolean }
+  | {
+      kind: "meal-edit";
+      col: MealCollectionKey;
+      id: string | null;
+      fromView: boolean;
+      /** The day whose meals a new day starts from. */
+      copyOf?: string;
+    }
   | { kind: "about" }
   | { kind: "help" };
 

@@ -6,11 +6,13 @@ import { APP_VERSION } from "@/components/info-sheets";
 import { Hint, Panel, Pill, SectionTitle, SheetBody, fieldClass } from "@/components/ui";
 import {
   APP_KEYS,
+  type AppState,
   COLOURS,
   type Colour,
   type OptionKind,
   THEME_KEY,
   isData,
+  present,
   upgrade,
 } from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
@@ -60,8 +62,8 @@ function storageSummary(ctx: AppCtx): { text: string; warn: boolean } {
     const free = Math.max(0, STORAGE_QUOTA - all);
     return {
       text:
-        `${plural(ctx.data.recipes.length, "recipe")} · ` +
-        `${plural(ctx.data.ingredients.length, "ingredient")} · ` +
+        `${plural(present(ctx.data.recipes).length, "recipe")} · ` +
+        `${plural(present(ctx.data.ingredients).length, "ingredient")} · ` +
         `${plural(ctx.data.meal_plan.length, "planned day")} · ` +
         `${plural(ctx.data.meal_log.length, "logged day")} · ` +
         `${fmtSize(app)} used · ${fmtSize(free)} free`,
@@ -78,9 +80,9 @@ function storageSummary(ctx: AppCtx): { text: string; warn: boolean } {
 function optionUsage(ctx: AppCtx, kind: OptionKind, name: string): number {
   const target = name.toLowerCase();
   if (kind === "cuisines") {
-    return ctx.data.recipes.filter((x) => x.cuisine.toLowerCase() === target).length;
+    return present(ctx.data.recipes).filter((x) => x.cuisine.toLowerCase() === target).length;
   }
-  return ctx.data.ingredients.filter((x) => x.category.toLowerCase() === target).length;
+  return present(ctx.data.ingredients).filter((x) => x.category.toLowerCase() === target).length;
 }
 
 function OptionValueSheet({
@@ -336,10 +338,19 @@ export function SettingsView({ ctx, onBack }: { ctx: AppCtx; onBack?: () => void
       );
       return;
     }
-    const next = upgrade(parsed);
+    let next: AppState;
+    try {
+      next = upgrade(parsed);
+    } catch (err) {
+      await tell(
+        "The backup can’t be restored.",
+        `${err instanceof Error ? err.message : String(err)} Nothing was changed.`,
+      );
+      return;
+    }
     const ok = await ask(
       "Replace everything on this device with this backup?",
-      `${plural(next.recipes.length, "recipe")} · ${plural(next.ingredients.length, "ingredient")} · ${plural(next.meal_plan.length, "planned day")} · ${plural(next.meal_log.length, "logged day")}. You can’t undo this.`,
+      `${plural(present(next.recipes).length, "recipe")} · ${plural(present(next.ingredients).length, "ingredient")} · ${plural(next.meal_plan.length, "planned day")} · ${plural(next.meal_log.length, "logged day")}. You can’t undo this.`,
       "Replace",
     );
     if (!ok) return;

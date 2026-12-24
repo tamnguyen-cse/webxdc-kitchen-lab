@@ -11,12 +11,20 @@ import {
 import {
   type AppState,
   STORAGE_KEY,
+  dayOn,
   emptyState,
+  experimentsOf,
   ingGroups,
   isData,
+  linkNames,
   loadState,
-  propagateRename,
+  matchesByName,
+  mealName,
+  parseAmount,
+  present,
   recipeTotals,
+  rowName,
+  saveState,
   stdPrice,
   upgrade,
   usesOf,
@@ -121,19 +129,27 @@ describe("migrations and storage", () => {
     const rec = upgraded.recipes[0];
     expect(rec.cuisine).toBe("Vietnamese");
     expect(rec.ingredients[0]).toEqual({
-      item: "Chicken Breast",
+      ingredient_id: "ing-1",
       amount: 250,
       unit: "g",
       note: "1 pack",
       group: "Main",
     });
-    expect(rec.experiment_log[0]).toEqual({
+    expect(upgraded.experiments[0]).toEqual({
+      id: "exp-rec-1-1",
+      recipe_id: "rec-1",
       date: "2026-10-01",
       status: "Good",
       note: "Good — Less salt",
-      img: "",
     });
+    expect(upgraded.meal_plan[0]).not.toHaveProperty("name");
     expect(upgraded.meal_plan[0].date).toBe("2026-10-02");
+    expect(upgraded.meal_plan[0].meals[0]).toEqual({
+      slot: "Lunch",
+      recipe_id: "rec-1",
+      servings: 2,
+      note: "",
+    });
   });
 
   it("seeds storage on fresh install and rejects corrupted storage without overwriting", () => {
@@ -149,6 +165,97 @@ describe("migrations and storage", () => {
     expect(isData({ recipes: [] })).toBe(true);
     expect(isData({})).toBe(false);
     expect(isData(null)).toBe(false);
+  });
+});
+
+/** Two recipes and a log day as v1 stored them, with every link kept as a copied name. */
+function v1Data() {
+  return {
+    ingredients: [
+      { id: "ing-a", name: "Rice", category: "Grain", unit: "kg", std_price: 2 },
+      { id: "ing-b", name: "rice", category: "Grain", unit: "kg", std_price: 9 },
+    ],
+    recipes: [
+      {
+        id: "rec-a",
+        name: "Fried Rice",
+        servings: 4,
+        ingredients: [
+          { item: " RICE ", amount: "500", unit: "g", note: "" },
+          { item: "Love", amount: "", unit: "", note: "" },
+        ],
+        experiment_log: [
+          { date: "2026-10-02", status: "Good", note: "Second", img: "data:x" },
+          { date: "2026-10-01", status: "New", note: "First", img: "" },
+        ],
+      },
+    ],
+    meal_plan: [],
+    meal_log: [
+      {
+        id: "lg-a",
+        date: "2026-10-05",
+        name: "2026-10-05 (copy)",
+        meals: [
+          { slot: "Lunch", recipe: "fried rice", servings: "", note: "" },
+          { slot: "Dinner", recipe: "Eating out", servings: "", note: "" },
+          { slot: "Snack", recipe: "", servings: "", note: "tea" },
+        ],
+      },
+    ],
+  };
+}
+
+describe("data model v2", () => {
+  it("links names, moves experiments and fills blank servings", () => {
+    const data = upgrade(v1Data());
+    expect(data.version).toBe(2);
+    // A repeated name resolves to the first entry, as v1 did, so the cost is unchanged.
+    expect(data.recipes[0].ingredients).toEqual([
+      { ingredient_id: "ing-a", amount: 500, unit: "g", note: "" },
+      { item: "Love", amount: "", unit: "", note: "" },
+    ]);
+    expect(recipeTotals(data, data.recipes[0].ingredients)).toEqual({ tot: 1, missing: 1 });
+    expect(data.recipes[0]).not.toHaveProperty("experiment_log");
+    expect(experimentsOf(data, "rec-a").map((e) => [e.id, e.note, e.img])).toEqual([
+      ["exp-rec-a-2", "First", undefined],
+      ["exp-rec-a-1", "Second", "data:x"],
+    ]);
+    expect(data.meal_log[0]).not.toHaveProperty("name");
+    expect(data.meal_log[0].meals).toEqual([
+      { slot: "Lunch", recipe_id: "rec-a", servings: 4, note: "" },
+      { slot: "Dinner", title: "Eating out", servings: "", note: "" },
+      { slot: "Snack", servings: "", note: "tea" },
+    ]);
+  });
+
+  it("changes nothing on a second run or after a save and reload", () => {
+    const once = upgrade(v1Data());
+    expect(upgrade(structuredClone(once))).toEqual(once);
+    const storage = makeMemoryStorage();
+    saveState(storage, once);
+    expect(loadState(storage, {})).toEqual(JSON.parse(storage.getItem(STORAGE_KEY) ?? ""));
+  });
+
+  it("upgrades a state that mixes v1 and v2 records without doubling experiments", () => {
+    const once = upgrade(v1Data());
+    const mixed = { ...once, recipes: v1Data().recipes };
+    expect(upgrade(mixed)).toEqual(once);
+  });
+
+  it("refuses data from a newer version and leaves it stored", () => {
+    const storage = makeMemoryStorage();
+    const newer = JSON.stringify({ version: 3, recipes: [], ingredients: [] });
+    storage.setItem(STORAGE_KEY, newer);
+    expect(() => loadState(storage, {})).toThrow(/newer version/);
+    expect(storage.getItem(STORAGE_KEY)).toBe(newer);
+  });
+
+  it("reads typed amounts as numbers", () => {
+    expect(parseAmount(" 1,5 ")).toBe(1.5);
+    expect(parseAmount("0")).toBe(0);
+    expect(parseAmount("")).toBe("");
+    expect(parseAmount("some")).toBe("");
   });
 });
 
@@ -211,13 +318,12 @@ function sampleData(): AppState {
     reference: "",
     notes: "",
     ingredients: [
-      { item: "Oats", amount: 100, unit: "g", note: "", group: "Base" },
-      { item: "Milk", amount: 250, unit: "ml", note: "", group: "Base" },
-      { item: "Egg", amount: 2, unit: "pcs", note: "" },
+      { ingredient_id: "ing-oats", amount: 100, unit: "g", note: "", group: "Base" },
+      { ingredient_id: "ing-milk", amount: 250, unit: "ml", note: "", group: "Base" },
+      { ingredient_id: "ing-egg", amount: 2, unit: "pcs", note: "" },
       { item: "Cinnamon", amount: 1, unit: "tsp", note: "" },
     ],
     steps: ["Boil"],
-    experiment_log: [],
     tags: ["breakfast"],
     created: "2026-10-01",
     updated: "2026-10-01",
@@ -225,8 +331,7 @@ function sampleData(): AppState {
   state.meal_log.push({
     id: "lg-1",
     date: "2026-12-10",
-    name: "2026-12-10",
-    meals: [{ slot: "Breakfast", recipe: "Oatmeal", servings: 1, note: "" }],
+    meals: [{ slot: "Breakfast", recipe_id: "rec-oatmeal", servings: 1, note: "" }],
     created: "2026-12-10",
     updated: "2026-12-10",
   });
@@ -267,16 +372,80 @@ describe("pricing, nutrition and references", () => {
     expect(dayNutr.kcal).toBeCloseTo(nutr.kcal / 2);
   });
 
-  it("tracks uses and propagates renames across recipes and meal days", () => {
+  it("tracks uses by id and follows a rename without rewriting links", () => {
     const data = sampleData();
-    expect(usesOf(data, "ingredients", data.ingredients[0])).toBe("1 recipe");
-    expect(usesOf(data, "recipes", data.recipes[0])).toBe("1 meal day");
+    expect(usesOf(data, "ingredients", "ing-oats")).toBe("1 recipe");
+    expect(usesOf(data, "recipes", "rec-oatmeal")).toBe("1 meal day");
 
-    propagateRename(data, "ingredients", "Oats", "Rolled Oats");
-    expect(data.recipes[0].ingredients[0].item).toBe("Rolled Oats");
+    data.ingredients[0].name = "OATS";
+    data.recipes[0].name = "Warm Oatmeal";
+    expect(rowName(data, data.recipes[0].ingredients[0])).toBe("OATS");
+    expect(mealName(data, data.meal_log[0].meals[0])).toBe("Warm Oatmeal");
+  });
 
-    propagateRename(data, "recipes", "Oatmeal", "Warm Oatmeal");
-    expect(data.meal_log[0].meals[0].recipe).toBe("Warm Oatmeal");
+  it("keeps cost, nutrition and names when a linked entry is soft-deleted", () => {
+    const data = sampleData();
+    const before = recipeNutrition(data, data.recipes[0].ingredients);
+    data.ingredients[0].deleted = "2026-12-20";
+    data.recipes[0].deleted = "2026-12-20";
+
+    expect(present(data.ingredients).map((x) => x.name)).not.toContain("Oats");
+    expect(matchesByName(data.ingredients, "oats")).toEqual([]);
+    expect(recipeNutrition(data, data.recipes[0].ingredients)).toEqual(before);
+    expect(mealName(data, data.meal_log[0].meals[0])).toBe("Oatmeal");
+    expect(upgrade(data).recipes[0].deleted).toBe("2026-12-20");
+    expect(upgrade(data).ingredients[0].deleted).toBe("2026-12-20");
+  });
+
+  it("shows a link whose target is gone and counts it as missing", () => {
+    const data = sampleData();
+    data.ingredients.shift();
+    data.recipes[0].ingredients.pop();
+    expect(rowName(data, data.recipes[0].ingredients[0])).toBe("Missing ingredient");
+    expect(recipeTotals(data, data.recipes[0].ingredients).missing).toBe(1);
+    expect(upgrade(data).recipes[0].ingredients[0].ingredient_id).toBe("ing-oats");
+    data.recipes = [];
+    expect(mealName(data, data.meal_log[0].meals[0])).toBe("Missing recipe");
+    expect(mealDayNutrition(data, data.meal_log[0].meals).missing).toBe(1);
+  });
+
+  it("returns every active entry sharing a name, and archived ones only without an active one", () => {
+    const data = sampleData();
+    const twin = { ...structuredClone(data.ingredients[0]), id: "ing-oats-2", name: " oats " };
+    data.ingredients.push(twin);
+    expect(matchesByName(data.ingredients, "OATS").map((x) => x.id)).toEqual([
+      "ing-oats",
+      "ing-oats-2",
+    ]);
+    twin.archived = "2026-12-01";
+    expect(matchesByName(data.ingredients, "Oats").map((x) => x.id)).toEqual(["ing-oats"]);
+    data.ingredients[0].deleted = "2026-12-01";
+    expect(matchesByName(data.ingredients, "Oats").map((x) => x.id)).toEqual(["ing-oats-2"]);
+    expect(matchesByName(data.ingredients, "  ")).toEqual([]);
+  });
+
+  it("links free text once its entry exists", () => {
+    const data = sampleData();
+    const cinnamon = data.recipes[0].ingredients[3];
+    linkNames(data);
+    expect(cinnamon.item).toBe("Cinnamon");
+    data.ingredients.push({
+      ...structuredClone(data.ingredients[0]),
+      id: "ing-c",
+      name: "cinnamon",
+    });
+    linkNames(data);
+    expect(cinnamon.ingredient_id).toBe("ing-c");
+    expect(cinnamon).not.toHaveProperty("item");
+  });
+
+  it("finds the active day on a date, ignoring archived days and the day itself", () => {
+    const data = sampleData();
+    expect(dayOn(data, "meal_log", "2026-12-10")?.id).toBe("lg-1");
+    expect(dayOn(data, "meal_log", "2026-12-10", "lg-1")).toBeUndefined();
+    expect(dayOn(data, "meal_plan", "2026-12-10")).toBeUndefined();
+    data.meal_log[0].archived = "2026-12-11";
+    expect(dayOn(data, "meal_log", "2026-12-10")).toBeUndefined();
   });
 
   it("computes analytics summaries, ranges and calendar history", () => {

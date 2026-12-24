@@ -3,6 +3,8 @@
 import { UNIT_SCALE, UNIT_TO_BASE, normIngUnit, normUnit, plural, today } from "@/lib/units";
 
 export const STORAGE_KEY = "kitchen-lab-v1";
+/** The data shape this build writes. Data marked with a higher one is refused, never converted. */
+export const DATA_VERSION = 2;
 export const THEME_KEY = "kitchen-lab-theme";
 export const APP_KEYS = [STORAGE_KEY, THEME_KEY] as const;
 
@@ -84,21 +86,26 @@ export type Ingredient = {
   created: string;
   updated: string;
   archived?: string;
+  deleted?: string;
 };
 
+/** Holds `ingredient_id`, or free text in `item` when no ingredient matches; never both. */
 export type RecipeIngredient = {
-  item: string;
-  amount: number | string;
+  ingredient_id?: string;
+  item?: string;
+  amount: number | "";
   unit: string;
   note: string;
   group?: string;
 };
 
-export type ExperimentEntry = {
+export type Experiment = {
+  id: string;
+  recipe_id: string;
   date: string;
   status: string;
   note: string;
-  img: string;
+  img?: string;
 };
 
 export type Recipe = {
@@ -111,17 +118,19 @@ export type Recipe = {
   notes: string;
   ingredients: RecipeIngredient[];
   steps: string[];
-  experiment_log: ExperimentEntry[];
   tags: string[];
   favorite?: boolean;
   created: string;
   updated: string;
   archived?: string;
+  deleted?: string;
 };
 
+/** Holds `recipe_id`, or free text in `title` when no recipe matches; never both. */
 export type MealEntry = {
   slot: string;
-  recipe: string;
+  recipe_id?: string;
+  title?: string;
   servings: number | "";
   note: string;
 };
@@ -129,7 +138,6 @@ export type MealEntry = {
 export type MealDay = {
   id: string;
   date: string;
-  name: string;
   meals: MealEntry[];
   created: string;
   updated: string;
@@ -147,20 +155,23 @@ export type AppSettings = {
 };
 
 export type AppState = {
+  version: typeof DATA_VERSION;
   ingredients: Ingredient[];
   recipes: Recipe[];
+  experiments: Experiment[];
   meal_plan: MealDay[];
   meal_log: MealDay[];
   settings: AppSettings;
 };
 
-export type CollectionKey = "ingredients" | "recipes" | "meal_plan" | "meal_log";
+export type CollectionKey = "ingredients" | "recipes" | "experiments" | MealCollectionKey;
 export type MealCollectionKey = "meal_plan" | "meal_log";
 export type OptionKind = "cuisines" | "categories";
 
 const ID_PFX: Record<CollectionKey, string> = {
   ingredients: "ing-",
   recipes: "rec-",
+  experiments: "exp-",
   meal_plan: "pl-",
   meal_log: "lg-",
 };
@@ -184,8 +195,14 @@ export function blankNutrition(): Nutrition {
   return { protein: "", carb: "", fat: "", micro: [] };
 }
 
-export function live<T extends { archived?: string }>(items: readonly T[]): T[] {
-  return items.filter((x) => !x.archived);
+/** Every entry the user can still see: active and archived, without the soft-deleted. */
+export function present<T extends { deleted?: string }>(items: readonly T[]): T[] {
+  return items.filter((x) => !x.deleted);
+}
+
+/** Active entries: neither archived nor soft-deleted. */
+export function live<T extends { archived?: string; deleted?: string }>(items: readonly T[]): T[] {
+  return items.filter((x) => !x.archived && !x.deleted);
 }
 
 export function optNames(data: AppState, kind: OptionKind): string[] {
@@ -207,8 +224,10 @@ export function defaultSettings(): AppSettings {
 
 export function emptyState(): AppState {
   return {
+    version: DATA_VERSION,
     ingredients: [],
     recipes: [],
+    experiments: [],
     meal_plan: [],
     meal_log: [],
     settings: defaultSettings(),
@@ -264,11 +283,19 @@ function canon(list: readonly string[], v: unknown): string {
   return list.find((c) => c.toLowerCase() === s.toLowerCase()) ?? s;
 }
 
-function splitTextAmount(r: RecipeIngredient): RecipeIngredient {
+type RawRow = Omit<RecipeIngredient, "amount"> & { amount: unknown };
+
+/** Read an amount as a number, with a decimal point or comma; `""` when it is not one. */
+export function parseAmount(raw: unknown): number | "" {
+  const text = String(raw ?? "").trim();
+  const n = Number(text.replace(",", "."));
+  return text !== "" && Number.isFinite(n) ? n : "";
+}
+
+function splitTextAmount(r: RawRow): RecipeIngredient {
   const raw = String(r.amount ?? "").trim();
-  if (raw === "" || Number.isFinite(Number(raw.replace(",", ".")))) {
-    return raw !== "" ? { ...r, amount: Number(raw.replace(",", ".")) } : r;
-  }
+  const plain = parseAmount(raw);
+  if (raw === "" || plain !== "") return { ...r, amount: plain };
   const found = [...raw.matchAll(/(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)/g)].find((m) => normUnit(m[2]));
   let metric: [string, string, string] | undefined = found
     ? [found[0], found[1], found[2]]
@@ -284,13 +311,12 @@ function splitTextAmount(r: RecipeIngredient): RecipeIngredient {
         .replace(/\s+/g, " ")
         .trim()
     : raw;
-  const next: RecipeIngredient = {
+  return {
     ...r,
-    amount: metric ? Number(metric[1].replace(",", ".")) : "",
+    amount: metric ? parseAmount(metric[1]) : "",
     unit: metric ? normUnit(metric[2]) : r.unit,
     note: rest ? (r.note ? `${rest} · ${r.note}` : rest) : r.note,
   };
-  return next;
 }
 
 function normalizeOptions(raw: unknown, defaults: readonly string[]): OptionItem[] {
@@ -388,15 +414,18 @@ function upgradeIngredient(raw: unknown, catNames: readonly string[]): Ingredien
     updated: String(o.updated || o.created || today()),
   };
   if (o.archived) out.archived = String(o.archived);
+  if (o.deleted) out.deleted = String(o.deleted);
   return out;
 }
 
 function upgradeRecipeIngredient(raw: unknown): RecipeIngredient {
   if (typeof raw === "string") return { item: raw, amount: "", unit: "", note: "" };
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const base: RecipeIngredient = {
-    item: String(o.item ?? ""),
-    amount: o.amount === undefined || o.amount === null ? "" : (o.amount as number | string),
+  const base: RawRow = {
+    ...(o.ingredient_id
+      ? { ingredient_id: String(o.ingredient_id) }
+      : { item: String(o.item ?? "") }),
+    amount: o.amount,
     unit: o.unit !== undefined ? normUnit(o.unit) : "",
     note: String(o.note ?? ""),
   };
@@ -405,7 +434,7 @@ function upgradeRecipeIngredient(raw: unknown): RecipeIngredient {
   return splitTextAmount(base);
 }
 
-function upgradeExperiment(raw: unknown): ExperimentEntry {
+function upgradeExperiment(raw: unknown, id: string, recipeId: string): Experiment {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const resultStr = String(o.result ?? "");
   const lessonStr = String(o.lesson ?? "");
@@ -413,12 +442,41 @@ function upgradeExperiment(raw: unknown): ExperimentEntry {
     ? resultStr
     : "New";
   const fallbackNote = [resultStr, lessonStr].filter(Boolean).join(" — ");
-  return {
+  const out: Experiment = {
+    id,
+    recipe_id: recipeId,
     date: String(o.date || today()),
     status: String(o.status || fallbackStatus),
     note: String(o.note ?? fallbackNote),
-    img: String(o.img ?? ""),
   };
+  if (o.img) out.img = String(o.img);
+  return out;
+}
+
+/**
+ * Collect v2 experiments plus the ones v1 kept inside each recipe. The ids of moved ones derive
+ * from the recipe and position, because every device migrates on its own: random ids would sync
+ * as one duplicate per device.
+ */
+function upgradeExperiments(o: Record<string, unknown>, recipes: readonly Recipe[]): Experiment[] {
+  const out = (Array.isArray(o.experiments) ? o.experiments : []).filter(Boolean).map((e) => {
+    const raw = e as Record<string, unknown>;
+    return upgradeExperiment(
+      raw,
+      String(raw.id || nextId("experiments")),
+      String(raw.recipe_id ?? ""),
+    );
+  });
+  const seen = new Set(out.map((e) => e.id));
+  recipes.forEach((rec, i) => {
+    const raw = (o.recipes as (Record<string, unknown> | null)[])[i];
+    const log = Array.isArray(raw?.experiment_log) ? raw.experiment_log.filter(Boolean) : [];
+    log.forEach((entry, n) => {
+      const id = `exp-${rec.id}-${n + 1}`;
+      if (!seen.has(id)) out.push(upgradeExperiment(entry, id, rec.id));
+    });
+  });
+  return out;
 }
 
 function upgradeRecipe(raw: unknown, cuisineNames: readonly string[]): Recipe {
@@ -442,30 +500,28 @@ function upgradeRecipe(raw: unknown, cuisineNames: readonly string[]): Recipe {
       ? o.ingredients.filter(Boolean).map(upgradeRecipeIngredient)
       : [],
     steps: Array.isArray(o.steps) ? o.steps.map((s) => String(s ?? "")) : [],
-    experiment_log: Array.isArray(o.experiment_log)
-      ? o.experiment_log.filter(Boolean).map(upgradeExperiment)
-      : [],
     tags: Array.isArray(o.tags) ? o.tags.map((t) => String(t).trim()).filter(Boolean) : [],
     created: String(o.created || today()),
     updated: String(o.updated || o.created || today()),
   };
   if (o.favorite) out.favorite = true;
   if (o.archived) out.archived = String(o.archived);
+  if (o.deleted) out.deleted = String(o.deleted);
   return out;
 }
 
 function upgradeMealDay(raw: unknown, col: MealCollectionKey): MealDay {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const date = String(o.date || o.name || today());
-  const name = String(o.name || date);
   const meals: MealEntry[] = Array.isArray(o.meals)
     ? o.meals.map((m) => {
         const mo = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
         const rawServ = mo.servings;
         const parsedServ = parseFloat(String(rawServ ?? ""));
+        const title = String(mo.title ?? mo.recipe ?? "").trim();
         return {
           slot: String(mo.slot ?? ""),
-          recipe: String(mo.recipe ?? ""),
+          ...(mo.recipe_id ? { recipe_id: String(mo.recipe_id) } : title ? { title } : {}),
           servings:
             rawServ !== "" && rawServ != null && Number.isFinite(parsedServ) ? parsedServ : "",
           note: String(mo.note ?? ""),
@@ -475,7 +531,6 @@ function upgradeMealDay(raw: unknown, col: MealCollectionKey): MealDay {
   const out: MealDay = {
     id: String(o.id || nextId(col)),
     date,
-    name,
     meals,
     created: String(o.created || today()),
     updated: String(o.updated || o.created || today()),
@@ -484,9 +539,17 @@ function upgradeMealDay(raw: unknown, col: MealCollectionKey): MealDay {
   return out;
 }
 
-/** Upgrade any legacy or fresh state object into a valid `AppState`. */
+/**
+ * Upgrade any legacy or fresh state object into a valid `AppState`. It decides by the shape of
+ * each record, not by `version`: Snaptic merges record by record, so v1 and v2 can be mixed.
+ *
+ * @throws Error when the data was written by a newer version of the app.
+ */
 export function upgrade(raw: unknown): AppState {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (typeof o.version === "number" && o.version > DATA_VERSION) {
+    throw new Error("This data was saved by a newer version of Kitchen Lab. Update the app first.");
+  }
   const rawSettings =
     o.settings && typeof o.settings === "object" ? (o.settings as Record<string, unknown>) : {};
   const settings: AppSettings = {
@@ -495,17 +558,26 @@ export function upgrade(raw: unknown): AppState {
   };
   const catNames = settings.categories.map((x) => x.name);
   const cuisineNames = settings.cuisines.map((x) => x.name);
-  return {
+  const recipes = Array.isArray(o.recipes)
+    ? o.recipes.map((x) => upgradeRecipe(x, cuisineNames))
+    : [];
+  const mealDays = (col: MealCollectionKey) => {
+    const days = o[col];
+    return Array.isArray(days) ? days.map((x) => upgradeMealDay(x, col)) : [];
+  };
+  const out: AppState = {
+    version: DATA_VERSION,
     ingredients: Array.isArray(o.ingredients)
       ? o.ingredients.map((x) => upgradeIngredient(x, catNames))
       : [],
-    recipes: Array.isArray(o.recipes) ? o.recipes.map((x) => upgradeRecipe(x, cuisineNames)) : [],
-    meal_plan: Array.isArray(o.meal_plan)
-      ? o.meal_plan.map((x) => upgradeMealDay(x, "meal_plan"))
-      : [],
-    meal_log: Array.isArray(o.meal_log) ? o.meal_log.map((x) => upgradeMealDay(x, "meal_log")) : [],
+    recipes,
+    experiments: upgradeExperiments(o, recipes),
+    meal_plan: mealDays("meal_plan"),
+    meal_log: mealDays("meal_log"),
     settings,
   };
+  linkNames(out);
+  return out;
 }
 
 export function loadState(storage: Storage, seed: unknown): AppState {
@@ -528,18 +600,87 @@ export function saveState(storage: Storage, state: AppState): void {
 
 // ---------- pricing & references ----------
 
-export function ingByName(data: AppState, name: string): Ingredient | undefined {
-  const n = String(name || "")
+const nameKey = (name: unknown) =>
+  String(name ?? "")
     .trim()
     .toLowerCase();
-  return n ? data.ingredients.find((x) => String(x.name || "").toLowerCase() === n) : undefined;
+
+/**
+ * Entries a typed name can mean, ignoring case: the active ones, or the archived ones when no
+ * active entry matches. Names may repeat, so this can return several.
+ */
+export function matchesByName<T extends { name: string; archived?: string; deleted?: string }>(
+  items: readonly T[],
+  name: string,
+): T[] {
+  const key = nameKey(name);
+  if (!key) return [];
+  const hits = present(items).filter((x) => nameKey(x.name) === key);
+  const active = live(hits);
+  return active.length ? active : hits;
 }
 
-export function recipeByName(data: AppState, name: string): Recipe | undefined {
-  const n = String(name || "")
-    .trim()
-    .toLowerCase();
-  return n ? data.recipes.find((x) => String(x.name || "").toLowerCase() === n) : undefined;
+/** The first visible entry per name, as v1 resolved a name. */
+function firstByName<T extends { name: string; deleted?: string }>(items: readonly T[]) {
+  const out = new Map<string, T>();
+  for (const x of present(items)) {
+    const key = nameKey(x.name);
+    if (key && !out.has(key)) out.set(key, x);
+  }
+  return out;
+}
+
+/**
+ * Link free text to the entry with that name, in place, and give each linked meal its servings.
+ * Runs on load and after every change, so text typed before its ingredient or recipe existed
+ * links as soon as it does. A blank serving means the whole recipe; storing the number keeps a
+ * logged meal unchanged when the recipe is scaled later.
+ */
+export function linkNames(data: AppState): void {
+  const ingredients = firstByName(data.ingredients);
+  for (const row of data.recipes.flatMap((r) => r.ingredients)) {
+    const hit = row.ingredient_id ? undefined : ingredients.get(nameKey(row.item));
+    if (!hit) continue;
+    row.ingredient_id = hit.id;
+    delete row.item;
+  }
+  const recipes = firstByName(data.recipes);
+  for (const meal of [...data.meal_plan, ...data.meal_log].flatMap((d) => d.meals)) {
+    const hit = meal.recipe_id ? undefined : recipes.get(nameKey(meal.title));
+    if (hit) {
+      meal.recipe_id = hit.id;
+      delete meal.title;
+    }
+    if (meal.servings === "") meal.servings = recipeOf(data, meal)?.servings ?? "";
+  }
+}
+
+/** The ingredient a row links to, soft-deleted ones included. */
+export function ingredientOf(data: AppState, row: RecipeIngredient): Ingredient | undefined {
+  return row.ingredient_id ? data.ingredients.find((x) => x.id === row.ingredient_id) : undefined;
+}
+
+/** The recipe a meal links to, soft-deleted ones included. */
+export function recipeOf(data: AppState, meal: MealEntry): Recipe | undefined {
+  return meal.recipe_id ? data.recipes.find((x) => x.id === meal.recipe_id) : undefined;
+}
+
+export function rowName(data: AppState, row: RecipeIngredient): string {
+  if (!row.ingredient_id) return row.item ?? "";
+  return ingredientOf(data, row)?.name || "Missing ingredient";
+}
+
+/** What a meal is called, or `""` for one with only a slot or a note. */
+export function mealName(data: AppState, meal: MealEntry): string {
+  if (!meal.recipe_id) return meal.title ?? "";
+  return recipeOf(data, meal)?.name || "Missing recipe";
+}
+
+/** A recipe's experiments, oldest first. */
+export function experimentsOf(data: AppState, recipeId: string): Experiment[] {
+  return data.experiments
+    .filter((e) => e.recipe_id === recipeId)
+    .toSorted((a, b) => a.date.localeCompare(b.date));
 }
 
 export type IngredientGroup = {
@@ -576,118 +717,40 @@ export function recipeTotals(
   let tot = 0;
   let missing = 0;
   for (const it of rows) {
-    const ing = ingByName(data, it.item);
+    const ing = ingredientOf(data, it);
     const sp = stdPrice(ing);
     const a = parseFloat(String(it.amount ?? "")) || 0;
     const ru = normUnit(it.unit) || normUnit(ing?.unit);
     const iu = normUnit(ing?.unit);
     if (sp != null && a > 0 && ru && iu && UNIT_TO_BASE[ru] === UNIT_TO_BASE[iu]) {
       tot += a * UNIT_SCALE[ru] * sp;
-    } else if (it.item) {
+    } else if (it.ingredient_id || it.item) {
       missing++;
     }
   }
   return { tot, missing };
 }
 
-/** Describe what still points at an entry by name ("2 recipes", "3 meal days") or "". */
-export function usesOf(data: AppState, col: CollectionKey, item: { name: string }): string {
-  const n = String(item.name || "")
-    .trim()
-    .toLowerCase();
-  if (!n) return "";
+/** Describe what still links to an entry ("2 recipes", "3 meal days") or "". */
+export function usesOf(data: AppState, col: "ingredients" | "recipes", id: string): string {
   if (col === "ingredients") {
-    const k = data.recipes.filter((rec) =>
-      rec.ingredients.some(
-        (r) =>
-          String(r.item || "")
-            .trim()
-            .toLowerCase() === n,
-      ),
+    const k = present(data.recipes).filter((rec) =>
+      rec.ingredients.some((r) => r.ingredient_id === id),
     ).length;
     return k ? plural(k, "recipe") : "";
   }
-  if (col === "recipes") {
-    const k = [...data.meal_plan, ...data.meal_log].filter((d) =>
-      d.meals.some(
-        (m) =>
-          String(m.recipe || "")
-            .trim()
-            .toLowerCase() === n,
-      ),
-    ).length;
-    return k ? plural(k, "meal day") : "";
-  }
-  return "";
+  const k = [...data.meal_plan, ...data.meal_log].filter((d) =>
+    d.meals.some((m) => m.recipe_id === id),
+  ).length;
+  return k ? plural(k, "meal day") : "";
 }
 
-/** Propagate a rename to every reference stored by name inside `draft`. */
-export function propagateRename(
-  draft: AppState,
-  kind: "ingredients" | "recipes",
-  oldName: string,
-  newName: string,
-): void {
-  const old = String(oldName || "")
-    .trim()
-    .toLowerCase();
-  const next = String(newName || "").trim();
-  if (!old || !next || old === next.toLowerCase()) return;
-  const hit = (v: string) =>
-    String(v || "")
-      .trim()
-      .toLowerCase() === old;
-  if (kind === "ingredients") {
-    for (const rec of draft.recipes) {
-      let touched = false;
-      for (const r of rec.ingredients) {
-        if (hit(r.item)) {
-          r.item = next;
-          touched = true;
-        }
-      }
-      if (touched) rec.updated = today();
-    }
-  } else {
-    for (const day of [...draft.meal_plan, ...draft.meal_log]) {
-      let touched = false;
-      for (const m of day.meals) {
-        if (hit(m.recipe)) {
-          m.recipe = next;
-          touched = true;
-        }
-      }
-      if (touched) day.updated = today();
-    }
-  }
-}
-
-/** Downscale an uploaded photo to ≤1000 px JPEG so localStorage stays lean. */
-export function downscaleImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener("error", () => reject(new Error("Could not read the image file.")));
-    reader.addEventListener("load", () => {
-      const img = new Image();
-      img.addEventListener("error", () =>
-        reject(new Error("The selected file is not a supported image.")),
-      );
-      img.addEventListener("load", () => {
-        const max = 1000;
-        const sc = Math.min(1, max / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * sc);
-        canvas.height = Math.round(img.height * sc);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("Canvas unavailable to resize image."));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      });
-      img.src = String(reader.result);
-    });
-    reader.readAsDataURL(file);
-  });
+/** The active day already on `date`, other than `exceptId`: each list holds one per date. */
+export function dayOn(
+  data: AppState,
+  col: MealCollectionKey,
+  date: string,
+  exceptId?: string,
+): MealDay | undefined {
+  return data[col].find((d) => d.date === date && !d.archived && d.id !== exceptId);
 }

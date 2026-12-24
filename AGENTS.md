@@ -48,6 +48,7 @@ pnpm xdc         # build, then pack root files + LICENSE into kitchen-lab.xdc (b
 | `src/components/record-page.tsx` | Full-screen record page over the tab: Edit (or Restore) and a ⋯ menu |
 | `src/components/list-tools.tsx` | The band's tools row (search, filled options menu, optional +) |
 | `src/components/icons.tsx` | App-specific 24 px line icons, drawn with `Line` from `@/ui` |
+| `src/components/pick-entry.ts` | Turns typed ingredient and recipe names into ids on save, asking when several match |
 | `src/components/ask.tsx` | Every question and notice (`ask`, `choose`, `tell`, `confirmDeleteOrArchive`): one glass alert |
 | `src/components/liquid-glass/` | The kit, copied verbatim from bilalgursen/liquid-glass at the Style block's pin |
 | `src/ui/` | The house adapter (`@/ui`), copied verbatim from the skill: Back, `Back*` popups, `TitleBar`, `TabHero`, theme, `webxdc()`, tempo, toast warm-up, pane glass, shared icons, and every kit component app code uses |
@@ -79,7 +80,20 @@ pnpm xdc         # build, then pack root files + LICENSE into kitchen-lab.xdc (b
 - **Stored data that fails to parse is never overwritten.** `useAppData` shows the error and
   keeps changes in memory, so a newer or damaged copy survives until it is handled. A data
   model change adds a migration in `upgrade`; never change `STORAGE_KEY` (`kitchen-lab-v1`) to
-  reset.
+  reset. A shape an older build cannot read raises `DATA_VERSION`, or that build saves over it.
+- **`upgrade` decides by each record's shape and makes no random ids.** Snaptic merges record by
+  record, so v1 and v2 records can be mixed, and every device migrates on its own: a random id
+  would sync as one duplicate per device.
+- **Recipe rows, meals and experiments link by id; names are never a key.** Names may repeat, so a
+  lookup by name can hit the wrong entry. Show names through `rowName` and `mealName`, and turn
+  typed names into ids with `pick-entry.ts`, which asks when several entries match.
+- **Deleting an ingredient or recipe only sets `deleted`.** Removing the record would take its name,
+  cost and nutrition out of recipes and past meals. Lists, pickers and counts go through `live` or
+  `present`; link lookups (`ingredientOf`, `recipeOf`) must still find it.
+- **Each active date has one day in the meal plan and one in the meal log.** Two would count as two
+  days and lower the daily averages in Analytics.
+- **Experiments take no new photos for now.** A data URL can push a record over Snaptic's 100 KiB
+  limit, and then it never syncs. Uploads wait for one solution for all mini apps.
 - **Every page, pane, alert and menu registers with `useBackScreen`** (`@/ui`): the messenger's
   Back leaves the one opened last, and its Close turns into Back only while one is open.
 - **A record's page stays open under the editor it opened**, so Save or Cancel lands back on it.

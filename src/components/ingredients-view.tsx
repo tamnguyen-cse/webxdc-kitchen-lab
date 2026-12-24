@@ -4,7 +4,15 @@ import { IngredientsIcon } from "@/components/icons";
 import { runDeleteIngredient } from "@/components/ingredient-sheets";
 import { ListTools } from "@/components/list-tools";
 import { Hint, Pager, Panel, Pill } from "@/components/ui";
-import { type Ingredient, hashColor, live, optColor, optNames, stdPrice } from "@/lib/model";
+import {
+  type Ingredient,
+  hashColor,
+  live,
+  optColor,
+  optNames,
+  present,
+  stdPrice,
+} from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
 import { hasNutrition, kcalOf } from "@/lib/nutrition";
 import { eur, plural, unitBase } from "@/lib/units";
@@ -114,8 +122,9 @@ export function IngredientsView({ ctx }: { ctx: AppCtx }) {
   const [archivedShelf, setArchivedShelf] = useState(false);
   const [page, setPage] = useState(0);
 
-  const liveList = useMemo(() => live(ctx.data.ingredients), [ctx.data.ingredients]);
-  const archivedCount = ctx.data.ingredients.length - liveList.length;
+  const all = useMemo(() => present(ctx.data.ingredients), [ctx.data.ingredients]);
+  const liveList = useMemo(() => live(all), [all]);
+  const archivedCount = all.length - liveList.length;
   const pricedCount = useMemo(() => liveList.filter((i) => stdPrice(i) != null).length, [liveList]);
   const nutrCount = useMemo(
     () => liveList.filter((i) => hasNutrition(i.nutrition)).length,
@@ -123,21 +132,18 @@ export function IngredientsView({ ctx }: { ctx: AppCtx }) {
   );
 
   const cats = useMemo(() => {
-    const used = ctx.data.ingredients.map((i) => i.category).filter(Boolean);
+    const used = all.map((i) => i.category).filter(Boolean);
     return [...new Set([...optNames(ctx.data, "categories"), ...used])].toSorted();
-  }, [ctx.data]);
+  }, [ctx.data, all]);
 
-  const tags = useMemo(
-    () => [...new Set(ctx.data.ingredients.flatMap((i) => i.tags))].toSorted(),
-    [ctx.data.ingredients],
-  );
+  const tags = useMemo(() => [...new Set(all.flatMap((i) => i.tags))].toSorted(), [all]);
 
   const activeCat = cat && cats.includes(cat) ? cat : "";
   const activeTag = tag && tags.includes(tag) ? tag : "";
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = ctx.data.ingredients.filter((i) => {
+    const list = all.filter((i) => {
       if (Boolean(i.archived) !== archivedShelf) return false;
       if (activeCat && i.category !== activeCat) return false;
       if (activeTag && !i.tags.includes(activeTag)) return false;
@@ -149,7 +155,7 @@ export function IngredientsView({ ctx }: { ctx: AppCtx }) {
       if (sort === "name") return a.name.localeCompare(b.name);
       return String(b[sort] || "").localeCompare(String(a[sort] || ""));
     });
-  }, [ctx.data.ingredients, archivedShelf, activeCat, activeTag, query, sort]);
+  }, [all, archivedShelf, activeCat, activeTag, query, sort]);
 
   const hasFilters = Boolean(activeCat || activeTag || sort !== "name" || archivedShelf);
   const sortLabel = SORTS.find((s) => s.value === sort)?.label ?? "Name";

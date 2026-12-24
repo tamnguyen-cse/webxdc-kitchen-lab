@@ -4,7 +4,15 @@ import { RecipesIcon, StarIcon } from "@/components/icons";
 import { ListTools } from "@/components/list-tools";
 import { runDeleteRecipe } from "@/components/recipe-sheets";
 import { Hint, Pager, Panel, Pill } from "@/components/ui";
-import { type Recipe, hashColor, live, optColor, optNames } from "@/lib/model";
+import {
+  type Recipe,
+  hashColor,
+  live,
+  optColor,
+  optNames,
+  present,
+  experimentsOf,
+} from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
 import { plural } from "@/lib/units";
 import {
@@ -43,6 +51,7 @@ function RecipeRow({
   onOpen: () => void;
   onDelete: () => void;
 }) {
+  const experiments = experimentsOf(ctx.data, r.id).length;
   const timeBits = [
     r.servings ? plural(r.servings, "serving") : "",
     r.time.prep_min ? `${r.time.prep_min} min prep` : "",
@@ -51,7 +60,7 @@ function RecipeRow({
   const countBits = [
     plural(r.ingredients.length, "ingredient"),
     plural(r.steps.length, "step"),
-    r.experiment_log.length ? plural(r.experiment_log.length, "experiment") : "",
+    experiments ? plural(experiments, "experiment") : "",
   ].filter(Boolean);
   const hasPills = Boolean(r.cuisine || r.tags.length || r.archived);
 
@@ -121,34 +130,32 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
   const [archivedShelf, setArchivedShelf] = useState(false);
   const [page, setPage] = useState(0);
 
-  const liveList = useMemo(() => live(ctx.data.recipes), [ctx.data.recipes]);
-  const archivedCount = ctx.data.recipes.length - liveList.length;
+  const all = useMemo(() => present(ctx.data.recipes), [ctx.data.recipes]);
+  const liveList = useMemo(() => live(all), [all]);
+  const archivedCount = all.length - liveList.length;
   const favCount = useMemo(() => liveList.filter((r) => r.favorite).length, [liveList]);
   const cuisineCount = useMemo(
     () => new Set(liveList.map((r) => r.cuisine).filter(Boolean)).size,
     [liveList],
   );
-  const expCount = useMemo(
-    () => liveList.reduce((acc, r) => acc + r.experiment_log.length, 0),
-    [liveList],
-  );
+  const expCount = useMemo(() => {
+    const ids = new Set(liveList.map((r) => r.id));
+    return ctx.data.experiments.filter((e) => ids.has(e.recipe_id)).length;
+  }, [ctx.data.experiments, liveList]);
 
   const cuisines = useMemo(() => {
-    const used = ctx.data.recipes.map((r) => r.cuisine).filter(Boolean);
+    const used = all.map((r) => r.cuisine).filter(Boolean);
     return [...new Set([...optNames(ctx.data, "cuisines"), ...used])].toSorted();
-  }, [ctx.data]);
+  }, [ctx.data, all]);
 
-  const tags = useMemo(
-    () => [...new Set(ctx.data.recipes.flatMap((r) => r.tags))].toSorted(),
-    [ctx.data.recipes],
-  );
+  const tags = useMemo(() => [...new Set(all.flatMap((r) => r.tags))].toSorted(), [all]);
 
   const activeCuisine = cuisine && cuisines.includes(cuisine) ? cuisine : "";
   const activeTag = tag && tags.includes(tag) ? tag : "";
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = ctx.data.recipes.filter((r) => {
+    const list = all.filter((r) => {
       if (Boolean(r.archived) !== archivedShelf) return false;
       if (activeCuisine && r.cuisine !== activeCuisine) return false;
       if (activeTag && !r.tags.includes(activeTag)) return false;
@@ -163,7 +170,7 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
       if (sort === "name") return a.name.localeCompare(b.name);
       return String(b[sort] || "").localeCompare(String(a[sort] || ""));
     });
-  }, [ctx.data.recipes, archivedShelf, activeCuisine, activeTag, favOnly, query, sort]);
+  }, [all, archivedShelf, activeCuisine, activeTag, favOnly, query, sort]);
 
   const hasFilters = Boolean(
     activeCuisine || activeTag || favOnly || sort !== "name" || archivedShelf,

@@ -3,8 +3,10 @@
    Loaded by index.html as `window.HK_SEED`.
 */
 window.HK_SEED = {
+  version: 2,
   ingredients: [],
   recipes: [],
+  experiments: [],
   meal_plan: [],
   meal_log: [],
 };
