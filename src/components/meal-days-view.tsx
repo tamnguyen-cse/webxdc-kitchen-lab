@@ -4,7 +4,7 @@ import { MealLogIcon, MealPlanIcon } from "@/components/icons";
 import { ListTools } from "@/components/list-tools";
 import { runDeleteMealDay } from "@/components/meal-sheets";
 import { Hint, Pager, Panel, Pill, keyedItems } from "@/components/ui";
-import { type MealCollectionKey, type MealDay, live } from "@/lib/model";
+import { type MealCollectionKey, type MealDay, live, mealName } from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
 import { mealDayNutrition } from "@/lib/nutrition";
 import { plural, today } from "@/lib/units";
@@ -44,7 +44,9 @@ function MealDayRow({
   onDelete: () => void;
 }) {
   const nn = mealDayNutrition(ctx.data, day.meals);
-  const mealRows = day.meals.filter((m) => m.recipe || m.slot);
+  const mealRows = day.meals
+    .map((m) => ({ slot: m.slot, name: mealName(ctx.data, m) }))
+    .filter((m) => m.name || m.slot);
 
   return (
     <li className="group relative">
@@ -55,7 +57,7 @@ function MealDayRow({
       >
         <span className="flex w-full items-baseline justify-between gap-3">
           <span className="min-w-0 truncate text-[16px] font-semibold tracking-tight tabular-nums">
-            {day.name || day.date || "Untitled"}
+            {day.date || "Untitled"}
           </span>
           {nn.known ? (
             <span className="shrink-0 font-semibold text-indigo-700 tabular-nums dark:text-indigo-300">
@@ -76,10 +78,10 @@ function MealDayRow({
 
         {mealRows.length > 0 && (
           <span className="flex flex-col gap-0.5 text-sm text-neutral-600 dark:text-neutral-400">
-            {keyedItems(mealRows.slice(0, 4), (m) => `${m.slot}-${m.recipe}`).map(
+            {keyedItems(mealRows.slice(0, 4), (m) => `${m.slot}-${m.name}`).map(
               ({ key, item: m }) => (
                 <span key={key} className="truncate">
-                  {[m.slot, m.recipe].filter(Boolean).join(": ")}
+                  {[m.slot, m.name].filter(Boolean).join(": ")}
                 </span>
               ),
             )}
@@ -96,7 +98,7 @@ function MealDayRow({
       </button>
       <button
         type="button"
-        aria-label={`Delete ${day.name || day.date || "day"}`}
+        aria-label={`Delete ${day.date || "day"}`}
         title="Delete"
         onClick={onDelete}
         className="absolute top-2 right-2 grid size-8 place-items-center rounded-full text-neutral-400 opacity-100 hover:bg-black/5 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 dark:hover:bg-white/10 [@media(hover:none)]:opacity-100 [&_svg]:size-4"
@@ -128,7 +130,11 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
   );
 
   const totalMeals = useMemo(
-    () => liveList.reduce((acc, d) => acc + d.meals.filter((m) => m.recipe || m.slot).length, 0),
+    () =>
+      liveList.reduce(
+        (acc, d) => acc + d.meals.filter((m) => m.recipe_id || m.title || m.slot).length,
+        0,
+      ),
     [liveList],
   );
 
@@ -144,15 +150,15 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
     const list = items.filter((d) => {
       if (Boolean(d.archived) !== archivedShelf) return false;
       if (!q) return true;
-      const mealHay = d.meals.map((m) => `${m.slot} ${m.recipe} ${m.note}`).join(" ");
-      return `${d.name} ${d.date} ${mealHay}`.toLowerCase().includes(q);
+      const mealHay = d.meals.map((m) => `${m.slot} ${mealName(ctx.data, m)} ${m.note}`).join(" ");
+      return `${d.date} ${mealHay}`.toLowerCase().includes(q);
     });
     return list.toSorted((a, b) => {
       if (sort === "date-asc") return a.date.localeCompare(b.date);
       if (sort === "date-desc") return b.date.localeCompare(a.date);
       return String(b.updated || "").localeCompare(String(a.updated || ""));
     });
-  }, [items, archivedShelf, query, sort]);
+  }, [ctx.data, items, archivedShelf, query, sort]);
 
   const hasFilters = Boolean(sort !== defaultSort || archivedShelf);
   const sortLabel = SORTS.find((s) => s.value === sort)?.label ?? "Date";

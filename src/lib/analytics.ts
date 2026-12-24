@@ -1,6 +1,6 @@
 /* Analytics ranges, daily/weekly energy series and calendar history helpers. */
 
-import type { AppState, MealDay } from "@/lib/model";
+import { type AppState, type MealDay, mealName } from "@/lib/model";
 import {
   type MealDayNutrition,
   mealDayNutrition,
@@ -105,13 +105,14 @@ export function mealHistoryDays(data: AppState): Record<string, HistoryItem[]> {
   for (const d of data.meal_log) {
     if (d.archived || !d.date) continue;
     d.meals.forEach((m, i) => {
-      if (!m.recipe && !m.slot) return;
-      const e = m.recipe ? mealEntryNutrition(data, m) : null;
+      const name = mealName(data, m);
+      if (!name && !m.slot) return;
+      const e = mealEntryNutrition(data, m);
       const list = (out[d.date] ??= []);
       list.push({
         id: d.id,
         key: `${d.id}-${i}`,
-        label: [m.slot, m.recipe].filter(Boolean).join(": "),
+        label: [m.slot, name].filter(Boolean).join(": "),
         right: e ? `≈ ${Math.round(e.kcal)} kcal` : "no nutrition info",
       });
     });

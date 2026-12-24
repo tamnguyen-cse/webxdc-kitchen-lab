@@ -21,11 +21,10 @@ import {
   type MicroEntry,
   blankNutrition,
   hashColor,
-  ingByName,
   nextId,
   optColor,
   optNames,
-  propagateRename,
+  present,
   stdPrice,
   usesOf,
 } from "@/lib/model";
@@ -45,14 +44,20 @@ import {
 } from "@/lib/units";
 import { GlassButton, GlassDialogClose, TINTED } from "@/ui";
 
-/** Ask to archive or delete an ingredient (or delete forever when archived) and apply the choice. */
+/**
+ * Ask to archive or delete an ingredient and apply the choice. Delete only marks it, so recipes
+ * that use it keep its name, price and nutrition.
+ */
 export async function runDeleteIngredient(
   ctx: AppCtx,
   ing: Ingredient,
   onDone?: () => void,
 ): Promise<void> {
-  const uses = ing.archived ? "" : usesOf(ctx.data, "ingredients", ing);
-  const pick = await confirmDeleteOrArchive(ing.name || "Untitled", Boolean(ing.archived), uses);
+  const pick = await confirmDeleteOrArchive(ing.name || "Untitled", {
+    archived: Boolean(ing.archived),
+    linked: true,
+    uses: usesOf(ctx.data, "ingredients", ing.id),
+  });
   if (pick === "archive") {
     ctx.change((draft) => {
       const target = draft.ingredients.find((x) => x.id === ing.id);
@@ -62,7 +67,8 @@ export async function runDeleteIngredient(
     ctx.notify("Ingredient archived");
   } else if (pick === "delete") {
     ctx.change((draft) => {
-      draft.ingredients = draft.ingredients.filter((x) => x.id !== ing.id);
+      const target = draft.ingredients.find((x) => x.id === ing.id);
+      if (target) target.deleted = today();
     });
     onDone?.();
     ctx.notify("Ingredient deleted");
@@ -72,8 +78,8 @@ export async function runDeleteIngredient(
 function UsedInSection({ ing, ctx }: { ing: Ingredient; ctx: AppCtx }) {
   const uses = useMemo(() => {
     const out: { id: string; name: string; amt: string }[] = [];
-    for (const rec of ctx.data.recipes) {
-      const hits = rec.ingredients.filter((r) => ingByName(ctx.data, r.item)?.id === ing.id);
+    for (const rec of present(ctx.data.recipes)) {
+      const hits = rec.ingredients.filter((r) => r.ingredient_id === ing.id);
       if (!hits.length) continue;
       const amt = hits
         .map((r) => (r.amount !== "" ? `${r.amount}${r.unit ? ` ${r.unit}` : ""}` : "as needed"))
@@ -123,7 +129,7 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
       : nav?.kind === "ingredient-edit" && nav.fromView
         ? nav.id
         : null;
-  const ing = id ? ctx.data.ingredients.find((x) => x.id === id) : undefined;
+  const ing = id ? ctx.data.ingredients.find((x) => x.id === id && !x.deleted) : undefined;
   const open = Boolean(id && ing);
 
   const duplicate = () => {
@@ -199,7 +205,7 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
       }
       more={
         arch
-          ? [{ label: "Delete forever", destructive: true, run: () => void handleDelete() }]
+          ? [{ label: "Delete", destructive: true, run: () => void handleDelete() }]
           : [
               { label: "Duplicate", run: duplicate },
               { label: "Archive", run: () => void handleArchive() },
@@ -434,10 +440,7 @@ function IngredientEditorForm({
     ctx.change((state) => {
       if (existing) {
         const idx = state.ingredients.findIndex((x) => x.id === existing.id);
-        if (idx >= 0) {
-          propagateRename(state, "ingredients", state.ingredients[idx].name, record.name);
-          state.ingredients[idx] = record;
-        }
+        if (idx >= 0) state.ingredients[idx] = record;
       } else {
         state.ingredients.push(record);
       }
@@ -447,27 +450,7 @@ function IngredientEditorForm({
   };
 
   const handleDelete = async () => {
-    if (!existing) return;
-    const uses = existing.archived ? "" : usesOf(ctx.data, "ingredients", existing);
-    const pick = await confirmDeleteOrArchive(
-      existing.name || "Untitled",
-      Boolean(existing.archived),
-      uses,
-    );
-    if (pick === "archive") {
-      ctx.change((state) => {
-        const target = state.ingredients.find((x) => x.id === existing.id);
-        if (target) target.archived = today();
-      });
-      ctx.notify("Ingredient archived");
-      onDone(null);
-    } else if (pick === "delete") {
-      ctx.change((state) => {
-        state.ingredients = state.ingredients.filter((x) => x.id !== existing.id);
-      });
-      ctx.notify("Ingredient deleted");
-      onDone(null);
-    }
+    if (existing) await runDeleteIngredient(ctx, existing, () => onDone(null));
   };
 
   return (

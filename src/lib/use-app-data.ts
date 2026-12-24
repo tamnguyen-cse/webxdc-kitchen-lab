@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import { type AppState, emptyState, loadState, saveState } from "@/lib/model";
+import { type AppState, emptyState, linkNames, loadState, saveState } from "@/lib/model";
 
 type Loaded = { data: AppState; error: string | null };
 
@@ -29,6 +29,7 @@ export function useAppData() {
     setLoaded((current) => {
       const draft = structuredClone(current.data);
       edit(draft);
+      linkNames(draft);
       if (!current.error) saveState(localStorage, draft);
       return { data: draft, error: current.error };
     });

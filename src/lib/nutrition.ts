@@ -7,8 +7,8 @@ import {
   type MicroEntry,
   type Nutrition,
   type RecipeIngredient,
-  ingByName,
-  recipeByName,
+  ingredientOf,
+  recipeOf,
 } from "@/lib/model";
 import { UNIT_SCALE, UNIT_TO_BASE, fmtNum, normUnit, toNum } from "@/lib/units";
 
@@ -118,9 +118,9 @@ export function recipeNutrition(
   };
   const sums = new Map<string, { name: string; unit: string; amount: number }>();
   for (const r of rows) {
-    const c = rowNutrition(r, ingByName(data, r.item));
+    const c = rowNutrition(r, ingredientOf(data, r));
     if (!c) {
-      if (r.item) out.missing++;
+      if (r.ingredient_id || r.item) out.missing++;
       continue;
     }
     out.known = true;
@@ -141,7 +141,7 @@ export function recipeNutrition(
 }
 
 export function mealEntryNutrition(data: AppState, m: MealEntry): Macros | null {
-  const rec = recipeByName(data, m.recipe);
+  const rec = recipeOf(data, m);
   if (!rec) return null;
   const nn = recipeNutrition(data, rec.ingredients);
   if (!nn.known) return null;
@@ -161,9 +161,9 @@ export function mealDayNutrition(data: AppState, meals: readonly MealEntry[]): M
     known: false,
   };
   for (const m of meals) {
-    const e = m.recipe ? mealEntryNutrition(data, m) : null;
+    const e = mealEntryNutrition(data, m);
     if (!e) {
-      if (m.recipe) out.missing++;
+      if (m.recipe_id || m.title) out.missing++;
       continue;
     }
     out.known = true;

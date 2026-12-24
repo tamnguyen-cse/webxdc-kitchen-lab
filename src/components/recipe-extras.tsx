@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { tell } from "@/components/ask";
 import { Sheet } from "@/components/sheet";
@@ -7,12 +7,14 @@ import {
   EXP_STATUSES,
   type Recipe,
   blankNutrition,
-  downscaleImage,
-  ingByName,
+  experimentsOf,
   ingGroups,
+  matchesByName,
   nextId,
   optNames,
+  parseAmount,
   recipeTotals,
+  rowName,
 } from "@/lib/model";
 import { type AppCtx, type Nav, useLatest } from "@/lib/nav";
 import { fmtNutrLine, recipeNutrition } from "@/lib/nutrition";
@@ -33,35 +35,21 @@ import { GlassButton, GlassDialogClose, GlassTabs, TAB_HIGHLIGHT } from "@/ui";
 
 /* ---------- Image viewer sheet ---------- */
 
+/** Shows a photo saved before uploads were paused; `onRemove` offers to take it off. */
 export function ImageViewerSheet({
   src,
   meta,
-  readOnly,
-  onReplace,
   onRemove,
   onClose,
 }: {
   src: string | null;
   meta?: string;
-  readOnly?: boolean;
-  onReplace?: (dataUrl: string) => void;
   onRemove?: () => void;
   onClose: () => void;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [lastSrc, setLastSrc] = useState(src);
   if (src && src !== lastSrc) setLastSrc(src);
   const shown = src ?? lastSrc;
-
-  const handleFile = async (file: File | undefined) => {
-    if (!file || !onReplace) return;
-    try {
-      const dataUrl = await downscaleImage(file);
-      onReplace(dataUrl);
-    } catch (err) {
-      await tell("Could not load image", err instanceof Error ? err.message : String(err));
-    }
-  };
 
   return (
     <Sheet
@@ -69,27 +57,20 @@ export function ImageViewerSheet({
       title="Experiment image"
       onClose={onClose}
       footer={
-        readOnly ? (
+        <>
+          {onRemove && (
+            <GlassDialogClose
+              variant="destructive"
+              onClick={() => {
+                onRemove();
+                onClose();
+              }}
+            >
+              Remove
+            </GlassDialogClose>
+          )}
           <GlassDialogClose variant="solid">Close</GlassDialogClose>
-        ) : (
-          <>
-            {onRemove && (
-              <GlassDialogClose
-                variant="destructive"
-                onClick={() => {
-                  onRemove();
-                  onClose();
-                }}
-              >
-                Remove
-              </GlassDialogClose>
-            )}
-            {onReplace && (
-              <GlassButton onClick={() => inputRef.current?.click()}>Replace</GlassButton>
-            )}
-            <GlassDialogClose variant="solid">Done</GlassDialogClose>
-          </>
-        )
+        </>
       }
     >
       {meta && <Hint>{meta}</Hint>}
@@ -98,19 +79,6 @@ export function ImageViewerSheet({
           src={shown}
           alt="Experiment photo"
           className="max-h-[60dvh] w-full rounded-2xl object-contain"
-        />
-      )}
-      {!readOnly && (
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void handleFile(file);
-          }}
         />
       )}
     </Sheet>
@@ -127,7 +95,7 @@ export function QuickIngredientSheet({
 }: {
   open: boolean;
   ctx: AppCtx;
-  onCreated: (name: string, unit: string) => void;
+  onCreated: (created: { id: string; name: string; unit: string }) => void;
   onClose: () => void;
 }) {
   const cats = useMemo(() => optNames(ctx.data, "categories"), [ctx.data]);
@@ -152,16 +120,17 @@ export function QuickIngredientSheet({
       void tell("Give the ingredient a name first.");
       return;
     }
-    if (ingByName(ctx.data, trimmed)) {
+    if (matchesByName(ctx.data.ingredients, trimmed).length > 0) {
       void tell(`“${trimmed}” already exists in your ingredients.`);
       return;
     }
     const rawPrice = parseFloat(stdPriceText);
     const std_price =
       Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice * 100) / 100 : "";
+    const id = nextId("ingredients");
     ctx.change((draft) => {
       draft.ingredients.push({
-        id: nextId("ingredients"),
+        id,
         name: trimmed,
         category: category || "Other",
         unit,
@@ -173,7 +142,7 @@ export function QuickIngredientSheet({
         updated: today(),
       });
     });
-    onCreated(trimmed, unit);
+    onCreated({ id, name: trimmed, unit });
     ctx.notify("Ingredient added");
     resetAndClose();
   };
@@ -251,140 +220,75 @@ function QuickExpForm({
   recipe: Recipe;
   onClose: () => void;
 }) {
-  const lastStatus = recipe.experiment_log[recipe.experiment_log.length - 1]?.status || "New";
+  const lastStatus = experimentsOf(ctx.data, recipe.id).at(-1)?.status || "New";
   const [date, setDate] = useState(() => today());
   const [status, setStatus] = useState(lastStatus);
   const [note, setNote] = useState("");
-  const [img, setImg] = useState("");
-  const [viewingImg, setViewingImg] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const dirty = Boolean(note.trim() || img);
-
-  const handleFile = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      setImg(await downscaleImage(file));
-    } catch (err) {
-      await tell("Could not load image", err instanceof Error ? err.message : String(err));
-    }
-  };
+  const dirty = Boolean(note.trim());
 
   const save = () => {
     const trimmed = note.trim();
-    if (!trimmed && !img) {
-      void tell("Write a note or attach an image.");
+    if (!trimmed) {
+      void tell("Write a note first.");
       return;
     }
     ctx.change((draft) => {
-      const target = draft.recipes.find((x) => x.id === recipe.id);
-      if (!target) return;
-      target.experiment_log.push({
+      draft.experiments.push({
+        id: nextId("experiments"),
+        recipe_id: recipe.id,
         date: date || today(),
         status: status || "New",
         note: trimmed,
-        img,
       });
-      target.updated = today();
     });
     ctx.notify("Experiment added");
     onClose();
   };
 
   return (
-    <>
-      <Sheet
-        open
-        title={`${recipe.name || "Untitled"} · Experiment`}
-        dirty={dirty}
-        onClose={onClose}
-        footer={
-          <>
-            <GlassDialogClose>Cancel</GlassDialogClose>
-            <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
-              Save
-            </GlassButton>
-          </>
-        }
-      >
-        <Rows>
-          <Row label="Date">
-            <input
-              aria-label="Experiment date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className={`${fieldClass} w-40`}
-            />
-          </Row>
-          <Row label="Status">
-            <Select
-              label="Experiment status"
-              value={status}
-              onChange={setStatus}
-              options={EXP_STATUSES.map((s) => ({ value: s, label: s }))}
-            />
-          </Row>
-          <Row label="Photo">
-            {img ? (
-              <span className="flex items-center gap-2">
-                <button type="button" onClick={() => setViewingImg(true)}>
-                  <img src={img} alt="Experiment" className="size-10 rounded-lg object-cover" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="h-9 rounded-xl bg-current/8 px-3 text-xs font-medium"
-                >
-                  Replace
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImg("")}
-                  className="h-9 rounded-xl bg-current/8 px-3 text-xs font-medium text-red-600 dark:text-red-400"
-                >
-                  Remove
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="h-9 rounded-xl bg-current/8 px-3 text-sm font-medium"
-              >
-                Attach photo
-              </button>
-            )}
-          </Row>
-        </Rows>
+    <Sheet
+      open
+      title={`${recipe.name || "Untitled"} · Experiment`}
+      dirty={dirty}
+      onClose={onClose}
+      footer={
+        <>
+          <GlassDialogClose>Cancel</GlassDialogClose>
+          <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
+            Save
+          </GlassButton>
+        </>
+      }
+    >
+      <Rows>
+        <Row label="Date">
+          <input
+            aria-label="Experiment date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className={`${fieldClass} w-40`}
+          />
+        </Row>
+        <Row label="Status">
+          <Select
+            label="Experiment status"
+            value={status}
+            onChange={setStatus}
+            options={EXP_STATUSES.map((s) => ({ value: s, label: s }))}
+          />
+        </Row>
+      </Rows>
 
-        <textarea
-          aria-label="Experiment note"
-          rows={4}
-          placeholder="What did you change, how did it turn out, what to try next?"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          className={`${fieldClass} h-auto min-h-28 w-full py-2.5`}
-        />
-
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void handleFile(file);
-          }}
-        />
-      </Sheet>
-
-      <ImageViewerSheet
-        src={viewingImg ? img : null}
-        readOnly
-        onClose={() => setViewingImg(false)}
+      <textarea
+        aria-label="Experiment note"
+        rows={4}
+        placeholder="What did you change, how did it turn out, what to try next?"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        className={`${fieldClass} h-auto min-h-28 w-full py-2.5`}
       />
-    </>
+    </Sheet>
   );
 }
 
@@ -467,11 +371,12 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
       target.ingredients.forEach((r, i) => {
         if (!(parseFloat(String(r.amount ?? "")) > 0)) return;
         const u = units[i];
+        const scaled = parseAmount(fmtQty(amountIn(r.amount, r.unit, u) * factor));
         if (editedKey === `row-${i}`) {
           const typed = parseFloat(editedVal);
-          r.amount = typed > 0 ? String(typed) : fmtQty(amountIn(r.amount, r.unit, u) * factor);
+          r.amount = typed > 0 ? typed : scaled;
         } else {
-          r.amount = fmtQty(amountIn(r.amount, r.unit, u) * factor);
+          r.amount = scaled;
         }
         if (u) r.unit = u;
       });
@@ -561,6 +466,7 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
             <Rows>
               {g.rows.map(({ r, i }) => {
                 const hasAmt = parseFloat(String(r.amount ?? "")) > 0;
+                const name = rowName(ctx.data, r);
                 const u = units[i];
                 const fam = u ? SAME_FAMILY[u] : undefined;
                 const val =
@@ -571,12 +477,12 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
                       : "";
                 return (
                   <div
-                    key={`${r.item}-${i}`}
+                    key={`${name}-${i}`}
                     className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-black/5 py-2 last:border-b-0 dark:border-white/10"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium">
-                        {r.item}
+                        {name}
                         {r.note && (
                           <span className="font-normal text-neutral-500"> — {r.note}</span>
                         )}
@@ -590,7 +496,7 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
                     {hasAmt ? (
                       <span className="flex shrink-0 items-center gap-1.5">
                         <input
-                          aria-label={`${r.item} scaled amount`}
+                          aria-label={`${name} scaled amount`}
                           type="number"
                           step="any"
                           min="0"
@@ -600,7 +506,7 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
                         />
                         {fam ? (
                           <Select
-                            label={`${r.item} unit`}
+                            label={`${name} unit`}
                             value={u}
                             onChange={(nextU) => {
                               setEditedKey(null);

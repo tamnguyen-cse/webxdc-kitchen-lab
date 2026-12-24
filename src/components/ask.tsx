@@ -30,7 +30,7 @@ const tellListeners = () => {
 let queue: Promise<unknown> = Promise.resolve();
 
 /**
- * Ask a question with up to two answers besides Cancel.
+ * Ask a question with a few answers besides Cancel.
  *
  * @returns The chosen answer value, or `""` when cancelled.
  */
@@ -122,22 +122,24 @@ export async function confirmArchive(label: string): Promise<boolean> {
 }
 
 /**
- * Ask whether to Archive or Delete an active record, or confirm Delete forever for an archived
- * record. Returns `"archive"`, `"delete"`, or `""`.
+ * Ask whether to Archive or Delete an active record, or confirm Delete for an archived one.
+ * Returns `"archive"`, `"delete"`, or `""`. `linked` marks a kind other records link to: its
+ * delete only hides it, so the question says the links survive.
  */
 export async function confirmDeleteOrArchive(
   label: string,
-  archived: boolean,
-  uses = "",
+  { archived, linked = false, uses = "" }: { archived: boolean; linked?: boolean; uses?: string },
 ): Promise<"archive" | "delete" | ""> {
-  if (archived) {
-    const yes = await ask(`Delete “${label}” forever?`, "You can’t undo this.", "Delete");
-    return yes ? "delete" : "";
-  }
+  const fate = linked
+    ? "A deleted entry can’t be restored. Recipes and meals that already use it keep its name, cost and nutrition."
+    : "Deleting cannot be undone.";
   const lead = uses ? `“${label}” is used by ${uses}.` : `Delete “${label}”?`;
+  if (archived) {
+    return (await ask(lead, fate, "Delete")) ? "delete" : "";
+  }
   const pick = await choose(
     lead,
-    "Archive it to hide it from lists and pickers while keeping its history — or delete it. Deleting cannot be undone.",
+    `Archive it to hide it from lists and pickers and restore it any time, or delete it. ${fate}`,
     [
       { value: "delete", label: "Delete", destructive: true },
       { value: "archive", label: "Archive", main: true },
