@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
 
-import { tell } from "@/components/ask";
-import { Sheet } from "@/components/sheet";
-import { BlockTitle, Hint, Row, Rows, Select, fieldClass } from "@/components/ui";
+import { Hint, fieldClass, parseDecimal } from "@/components/ui";
 import {
   EXP_STATUSES,
   type Recipe,
+  STATUS_COLORS,
   blankNutrition,
   experimentsOf,
   ingGroups,
   matchesByName,
   nextId,
+  optColor,
   optNames,
   parseAmount,
   recipeTotals,
@@ -21,7 +21,6 @@ import { fmtNutrLine, recipeNutrition } from "@/lib/nutrition";
 import {
   ING_UNITS,
   SAME_FAMILY,
-  UNIT_FULL,
   type Unit,
   amountIn,
   eur,
@@ -31,9 +30,20 @@ import {
   stdPriceUnitLabel,
   today,
 } from "@/lib/units";
-import { GlassButton, GlassDialogClose, GlassTabs, TAB_HIGHLIGHT } from "@/ui";
+import {
+  BlockTitle,
+  ChoicePopover,
+  FormDialog,
+  GlassButton,
+  GlassSelect,
+  GlassTabs,
+  InfoDialog,
+  Row,
+  Rows,
+  TAB_HIGHLIGHT,
+} from "@/ui";
 
-/* ---------- Image viewer sheet ---------- */
+/* ---------- Image viewer dialog ---------- */
 
 /** Shows a photo saved before uploads were paused; `onRemove` offers to take it off. */
 export function ImageViewerSheet({
@@ -52,27 +62,7 @@ export function ImageViewerSheet({
   const shown = src ?? lastSrc;
 
   return (
-    <Sheet
-      open={Boolean(src)}
-      title="Experiment image"
-      onClose={onClose}
-      footer={
-        <>
-          {onRemove && (
-            <GlassDialogClose
-              variant="destructive"
-              onClick={() => {
-                onRemove();
-                onClose();
-              }}
-            >
-              Remove
-            </GlassDialogClose>
-          )}
-          <GlassDialogClose variant="solid">Close</GlassDialogClose>
-        </>
-      }
-    >
+    <InfoDialog open={Boolean(src)} title="Experiment image" onClose={onClose}>
       {meta && <Hint>{meta}</Hint>}
       {shown && (
         <img
@@ -81,11 +71,28 @@ export function ImageViewerSheet({
           className="max-h-[60dvh] w-full rounded-2xl object-contain"
         />
       )}
-    </Sheet>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={() => {
+            onRemove();
+            onClose();
+          }}
+          className="h-11 rounded-2xl bg-current/5 text-[15px] font-medium text-red-600 dark:text-red-400"
+        >
+          Remove photo
+        </button>
+      )}
+    </InfoDialog>
   );
 }
 
-/* ---------- Quick new ingredient sheet (opened from Recipe editor) ---------- */
+/* ---------- Quick new ingredient dialog (opened from Recipe editor) ---------- */
+
+const ING_UNIT_OPTIONS = [
+  { value: "", label: "None" },
+  ...ING_UNITS.map((u) => ({ value: u, label: u })),
+];
 
 export function QuickIngredientSheet({
   open,
@@ -104,29 +111,40 @@ export function QuickIngredientSheet({
   const [category, setCategory] = useState(defaultCat);
   const [unit, setUnit] = useState("kg");
   const [stdPriceText, setStdPriceText] = useState("");
+  const [tried, setTried] = useState(false);
   const dirty = Boolean(name.trim() || stdPriceText.trim());
+
+  const catChoices = useMemo(
+    () => cats.map((c) => ({ value: c, label: c, colour: optColor(ctx.data, "categories", c) })),
+    [cats, ctx.data],
+  );
+  const catOptions = useMemo(() => cats.map((c) => ({ value: c, label: c })), [cats]);
+
+  let nameError: string | undefined;
+  if (tried) {
+    const trimmed = name.trim();
+    if (!trimmed) nameError = "Enter a name.";
+    else if (matchesByName(ctx.data.ingredients, trimmed).length > 0) {
+      nameError = `“${trimmed}” already exists.`;
+    }
+  }
 
   const resetAndClose = () => {
     setName("");
     setCategory(defaultCat);
     setUnit("kg");
     setStdPriceText("");
+    setTried(false);
     onClose();
   };
 
   const save = () => {
+    setTried(true);
     const trimmed = name.trim();
-    if (!trimmed) {
-      void tell("Give the ingredient a name first.");
-      return;
-    }
-    if (matchesByName(ctx.data.ingredients, trimmed).length > 0) {
-      void tell(`“${trimmed}” already exists in your ingredients.`);
-      return;
-    }
-    const rawPrice = parseFloat(stdPriceText);
-    const std_price =
-      Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice * 100) / 100 : "";
+    if (!trimmed || matchesByName(ctx.data.ingredients, trimmed).length > 0) return;
+
+    const rawPrice = parseDecimal(stdPriceText);
+    const std_price = rawPrice !== null && rawPrice > 0 ? Math.round(rawPrice * 100) / 100 : "";
     const id = nextId("ingredients");
     ctx.change((draft) => {
       draft.ingredients.push({
@@ -147,33 +165,19 @@ export function QuickIngredientSheet({
     resetAndClose();
   };
 
-  const unitOptions = useMemo(
-    () => [
-      { value: "", label: "— no unit —" },
-      ...ING_UNITS.map((u) => ({ value: u, label: `${u} (${UNIT_FULL[u]})` })),
-    ],
-    [],
-  );
-
   return (
-    <Sheet
+    <FormDialog
       open={open}
       title="New ingredient"
       dirty={dirty}
       onClose={resetAndClose}
-      footer={
-        <>
-          <GlassDialogClose>Cancel</GlassDialogClose>
-          <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
-            Save
-          </GlassButton>
-        </>
-      }
+      onSave={save}
     >
       <Rows>
-        <Row label="Name">
+        <Row label="Name" error={nameError}>
           <input
             aria-label="Ingredient name"
+            aria-invalid={nameError ? true : undefined}
             placeholder="Ingredient name"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -181,22 +185,39 @@ export function QuickIngredientSheet({
           />
         </Row>
         <Row label="Category">
-          <Select
-            label="Category"
-            value={category}
-            onChange={setCategory}
-            options={cats.map((c) => ({ value: c, label: c }))}
-          />
+          {catChoices.length <= 10 ? (
+            <ChoicePopover
+              title="Category"
+              value={category}
+              options={catChoices}
+              onChange={setCategory}
+            />
+          ) : (
+            <GlassSelect
+              label="Category"
+              search="Search categories"
+              value={category}
+              onValueChange={(v) => setCategory(v ?? "")}
+              options={catOptions}
+              className="w-40"
+            />
+          )}
         </Row>
         <Row label="Unit">
-          <Select label="Base unit" value={unit} onChange={setUnit} options={unitOptions} />
+          <GlassTabs
+            aria-label="Base unit"
+            size="sm"
+            highlightClassName={TAB_HIGHLIGHT}
+            value={unit}
+            onValueChange={setUnit}
+            options={ING_UNIT_OPTIONS}
+          />
         </Row>
         <Row label="Standard price">
           <input
             aria-label="Standard price"
-            type="number"
-            step="0.01"
-            min="0"
+            type="text"
+            inputMode="decimal"
             placeholder="7.00"
             value={stdPriceText}
             onChange={(e) => setStdPriceText(e.target.value)}
@@ -205,11 +226,17 @@ export function QuickIngredientSheet({
           <span className="text-xs text-neutral-500">{stdPriceUnitLabel(unit)}</span>
         </Row>
       </Rows>
-    </Sheet>
+    </FormDialog>
   );
 }
 
-/* ---------- Quick-add experiment sheet ---------- */
+/* ---------- Quick-add experiment dialog ---------- */
+
+const EXP_STATUS_CHOICES = EXP_STATUSES.map((s) => ({
+  value: s,
+  label: s,
+  colour: STATUS_COLORS[s] ?? "gray",
+}));
 
 function QuickExpForm({
   ctx,
@@ -224,14 +251,14 @@ function QuickExpForm({
   const [date, setDate] = useState(() => today());
   const [status, setStatus] = useState(lastStatus);
   const [note, setNote] = useState("");
+  const [tried, setTried] = useState(false);
   const dirty = Boolean(note.trim());
+  const noteError = tried && !note.trim() ? "Write a note first." : undefined;
 
   const save = () => {
+    setTried(true);
     const trimmed = note.trim();
-    if (!trimmed) {
-      void tell("Write a note first.");
-      return;
-    }
+    if (!trimmed) return;
     ctx.change((draft) => {
       draft.experiments.push({
         id: nextId("experiments"),
@@ -246,19 +273,12 @@ function QuickExpForm({
   };
 
   return (
-    <Sheet
+    <FormDialog
       open
       title={`${recipe.name || "Untitled"} · Experiment`}
       dirty={dirty}
       onClose={onClose}
-      footer={
-        <>
-          <GlassDialogClose>Cancel</GlassDialogClose>
-          <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
-            Save
-          </GlassButton>
-        </>
-      }
+      onSave={save}
     >
       <Rows>
         <Row label="Date">
@@ -271,24 +291,32 @@ function QuickExpForm({
           />
         </Row>
         <Row label="Status">
-          <Select
-            label="Experiment status"
+          <ChoicePopover
+            title="Experiment status"
             value={status}
+            options={EXP_STATUS_CHOICES}
             onChange={setStatus}
-            options={EXP_STATUSES.map((s) => ({ value: s, label: s }))}
           />
         </Row>
       </Rows>
 
-      <textarea
-        aria-label="Experiment note"
-        rows={4}
-        placeholder="What did you change, how did it turn out, what to try next?"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        className={`${fieldClass} h-auto min-h-28 w-full py-2.5`}
-      />
-    </Sheet>
+      <div>
+        <textarea
+          aria-label="Experiment note"
+          aria-invalid={noteError ? true : undefined}
+          rows={4}
+          placeholder="What did you change, how did it turn out, what to try next?"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          className={`${fieldClass} h-auto min-h-28 w-full py-2.5`}
+        />
+        {noteError && (
+          <p role="alert" className="mt-1 text-sm font-medium text-red-600 dark:text-red-400">
+            {noteError}
+          </p>
+        )}
+      </div>
+    </FormDialog>
   );
 }
 
@@ -307,7 +335,7 @@ export function QuickExpSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   );
 }
 
-/* ---------- Recipe scaling calculator sheet ---------- */
+/* ---------- Recipe scaling calculator dialog ---------- */
 
 function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onClose: () => void }) {
   const [factor, setFactor] = useState(1);
@@ -335,16 +363,16 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
   const handleServingsChange = (raw: string) => {
     setEditedKey("servings");
     setEditedVal(raw);
-    const v = parseFloat(raw);
-    if (v > 0 && baseServ > 0) setFactor(v / baseServ);
+    const v = parseDecimal(raw);
+    if (v !== null && v > 0 && baseServ > 0) setFactor(v / baseServ);
   };
 
   const handleRowAmountChange = (i: number, raw: string) => {
     setEditedKey(`row-${i}`);
     setEditedVal(raw);
-    const v = parseFloat(raw);
+    const v = parseDecimal(raw);
     const row = recipe.ingredients[i];
-    if (!row || !(v > 0)) return;
+    if (!row || v === null || !(v > 0)) return;
     const base = amountIn(row.amount, row.unit, units[i]);
     if (base > 0) setFactor(v / base);
   };
@@ -357,11 +385,13 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
     setNutrScope("serving");
   };
 
+  const unitChanged = recipe.ingredients.some(
+    (r, i) => (parseDecimal(String(r.amount ?? "")) ?? 0) > 0 && units[i] !== normUnit(r.unit),
+  );
+  const dirty = factor !== 1 || unitChanged;
+
   const save = () => {
-    const unitChanged = recipe.ingredients.some(
-      (r, i) => parseFloat(String(r.amount ?? "")) > 0 && units[i] !== normUnit(r.unit),
-    );
-    if (factor === 1 && !unitChanged) {
+    if (!dirty) {
       onClose();
       return;
     }
@@ -369,20 +399,21 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
       const target = draft.recipes.find((x) => x.id === recipe.id);
       if (!target) return;
       target.ingredients.forEach((r, i) => {
-        if (!(parseFloat(String(r.amount ?? "")) > 0)) return;
+        if (!((parseDecimal(String(r.amount ?? "")) ?? 0) > 0)) return;
         const u = units[i];
         const scaled = parseAmount(fmtQty(amountIn(r.amount, r.unit, u) * factor));
         if (editedKey === `row-${i}`) {
-          const typed = parseFloat(editedVal);
-          r.amount = typed > 0 ? typed : scaled;
+          const typed = parseDecimal(editedVal);
+          r.amount = typed !== null && typed > 0 ? typed : scaled;
         } else {
           r.amount = scaled;
         }
         if (u) r.unit = u;
       });
       if (baseServ > 0) {
-        const typedServ = editedKey === "servings" ? parseFloat(editedVal) : NaN;
-        target.servings = typedServ > 0 ? typedServ : +fmtQty(baseServ * factor);
+        const typedServ = editedKey === "servings" ? parseDecimal(editedVal) : null;
+        target.servings =
+          typedServ !== null && typedServ > 0 ? typedServ : +fmtQty(baseServ * factor);
       }
       target.updated = today();
     });
@@ -396,24 +427,23 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
   const scaledK = activeScope === "serving" ? 1 / baseServ : factor;
 
   return (
-    <Sheet
+    <FormDialog
       open
       title={`${recipe.name || "Untitled"} · Scale`}
+      dirty={dirty}
       onClose={onClose}
-      footer={
-        <>
-          <GlassButton onClick={handleReset}>Reset</GlassButton>
-          <GlassDialogClose>Cancel</GlassDialogClose>
-          <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
-            Save
-          </GlassButton>
-        </>
-      }
+      onSave={save}
     >
       <Hint>
         Type the amount you have for any ingredient, or the servings you want. Every other amount
         follows the original ratio. Save overwrites this recipe.
       </Hint>
+
+      <div className="flex justify-end">
+        <GlassButton size="sm" onClick={handleReset}>
+          Reset
+        </GlassButton>
+      </div>
 
       <Rows>
         <Row label="Factor">
@@ -422,9 +452,8 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
         <Row label="Servings">
           <input
             aria-label="Target servings"
-            type="number"
-            step="any"
-            min="0"
+            type="text"
+            inputMode="decimal"
             disabled={!(baseServ > 0)}
             placeholder={baseServ > 0 ? "" : "not set"}
             value={servingsValue}
@@ -443,9 +472,7 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
         <Row label="Nutrition">
           {nn.known ? (
             <span className="text-sm tabular-nums">{fmtNutrLine(nn, factor)}</span>
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
+          ) : null}
         </Row>
         {nn.known && baseServ > 0 && (
           <Row label="Per serving">
@@ -465,7 +492,7 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
             )}
             <Rows>
               {g.rows.map(({ r, i }) => {
-                const hasAmt = parseFloat(String(r.amount ?? "")) > 0;
+                const hasAmt = (parseDecimal(String(r.amount ?? "")) ?? 0) > 0;
                 const name = rowName(ctx.data, r);
                 const u = units[i];
                 const fam = u ? SAME_FAMILY[u] : undefined;
@@ -497,25 +524,25 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
                       <span className="flex shrink-0 items-center gap-1.5">
                         <input
                           aria-label={`${name} scaled amount`}
-                          type="number"
-                          step="any"
-                          min="0"
+                          type="text"
+                          inputMode="decimal"
                           value={val}
                           onChange={(e) => handleRowAmountChange(i, e.target.value)}
                           className={`${fieldClass} w-24 text-right tabular-nums`}
                         />
                         {fam ? (
-                          <Select
-                            label={`${name} unit`}
+                          <GlassTabs
+                            aria-label={`${name} unit`}
+                            size="sm"
+                            highlightClassName={TAB_HIGHLIGHT}
                             value={u}
-                            onChange={(nextU) => {
+                            onValueChange={(nextU) => {
                               setEditedKey(null);
                               setUnits((arr) =>
                                 arr.map((cur, idx) => (idx === i ? (nextU as Unit) : cur)),
                               );
                             }}
                             options={fam.map((o) => ({ value: o, label: o }))}
-                            className="w-20"
                           />
                         ) : (
                           <span className="w-10 text-sm text-neutral-500">{u || r.unit}</span>
@@ -584,7 +611,7 @@ function ScaleForm({ ctx, recipe, onClose }: { ctx: AppCtx; recipe: Recipe; onCl
           </Rows>
         </>
       )}
-    </Sheet>
+    </FormDialog>
   );
 }
 

@@ -1,15 +1,14 @@
 import { useMemo, useState } from "react";
 
 import { MealLogIcon, MealPlanIcon } from "@/components/icons";
-import { ListTools } from "@/components/list-tools";
 import { runDeleteMealDay } from "@/components/meal-sheets";
-import { Hint, Pager, Panel, Pill, keyedItems } from "@/components/ui";
+import { Pill, keyedItems } from "@/components/ui";
 import { type MealCollectionKey, type MealDay, live, mealName } from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
 import { mealDayNutrition } from "@/lib/nutrition";
 import { plural, today } from "@/lib/units";
 import {
-  CloseIcon,
+  EmptyPanel,
   GlassMenuGroup,
   GlassMenuItem,
   GlassMenuLabel,
@@ -19,6 +18,9 @@ import {
   GlassMenuSub,
   GlassMenuSubContent,
   GlassMenuSubTrigger,
+  GrowingList,
+  ListTools,
+  RowCard,
   TabHero,
 } from "@/ui";
 
@@ -30,82 +32,67 @@ const SORTS: { value: SortKey; label: string }[] = [
   { value: "updated", label: "Last updated" },
 ];
 
-const PAGE_SIZE = 15;
+const STEP = 20;
 
-function MealDayRow({
-  day,
-  ctx,
-  onOpen,
-  onDelete,
-}: {
-  day: MealDay;
-  ctx: AppCtx;
-  onOpen: () => void;
-  onDelete: () => void;
-}) {
+function emptyText(query: string, archivedShelf: boolean, isPlan: boolean): string {
+  const pluralNoun = isPlan ? "planned days" : "logged days";
+  if (query.trim()) return `No ${pluralNoun} match “${query.trim()}”.`;
+  return archivedShelf ? "Nothing archived." : `No ${pluralNoun} yet. Add one with +.`;
+}
+
+function MealDayCard({ day, col, ctx }: { day: MealDay; col: MealCollectionKey; ctx: AppCtx }) {
   const nn = mealDayNutrition(ctx.data, day.meals);
   const mealRows = day.meals
     .map((m) => ({ slot: m.slot, name: mealName(ctx.data, m) }))
     .filter((m) => m.name || m.slot);
 
   return (
-    <li className="group relative">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full flex-col gap-1.5 rounded-2xl bg-white px-4 py-3.5 pr-12 text-left shadow-sm transition-colors hover:bg-neutral-50 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
-      >
-        <span className="flex w-full items-baseline justify-between gap-3">
-          <span className="min-w-0 truncate text-[16px] font-semibold tracking-tight tabular-nums">
-            {day.date || "Untitled"}
+    <RowCard
+      name={day.date || "day"}
+      onOpen={() => ctx.go({ kind: "meal", col, id: day.id })}
+      onDelete={() => void runDeleteMealDay(ctx, col, day)}
+    >
+      <span className="flex w-full items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate text-[16px] font-semibold tracking-tight tabular-nums">
+          {day.date || "Untitled"}
+        </span>
+        {nn.known ? (
+          <span className="shrink-0 font-semibold text-indigo-700 tabular-nums dark:text-indigo-300">
+            ≈ {Math.round(nn.kcal)} kcal
           </span>
-          {nn.known ? (
-            <span className="shrink-0 font-semibold text-indigo-700 tabular-nums dark:text-indigo-300">
-              ≈ {Math.round(nn.kcal)} kcal
-            </span>
-          ) : (
-            <span className="shrink-0 text-xs text-neutral-400">
-              {plural(mealRows.length, "meal")}
-            </span>
+        ) : (
+          <span className="shrink-0 text-xs text-neutral-400">
+            {plural(mealRows.length, "meal")}
+          </span>
+        )}
+      </span>
+
+      {day.archived && (
+        <span className="flex flex-wrap gap-1.5">
+          <Pill text={`archived ${day.archived}`} colour="gray" />
+        </span>
+      )}
+
+      {mealRows.length > 0 && (
+        <span className="flex flex-col gap-0.5 text-sm text-neutral-600 dark:text-neutral-400">
+          {keyedItems(mealRows.slice(0, 4), (m) => `${m.slot}-${m.name}`).map(
+            ({ key, item: m }) => (
+              <span key={key} className="truncate">
+                {[m.slot, m.name].filter(Boolean).join(": ")}
+              </span>
+            ),
+          )}
+          {mealRows.length > 4 && (
+            <span className="text-xs text-neutral-500">+{mealRows.length - 4} more</span>
           )}
         </span>
+      )}
 
-        {day.archived && (
-          <span className="flex flex-wrap gap-1.5">
-            <Pill text={`archived ${day.archived}`} colour="gray" />
-          </span>
-        )}
-
-        {mealRows.length > 0 && (
-          <span className="flex flex-col gap-0.5 text-sm text-neutral-600 dark:text-neutral-400">
-            {keyedItems(mealRows.slice(0, 4), (m) => `${m.slot}-${m.name}`).map(
-              ({ key, item: m }) => (
-                <span key={key} className="truncate">
-                  {[m.slot, m.name].filter(Boolean).join(": ")}
-                </span>
-              ),
-            )}
-            {mealRows.length > 4 && (
-              <span className="text-xs text-neutral-500">+{mealRows.length - 4} more</span>
-            )}
-          </span>
-        )}
-
-        <span className="text-xs text-neutral-500">
-          {plural(mealRows.length, "meal")}
-          {nn.missing > 0 ? ` · ${nn.missing} without nutrition info` : ""}
-        </span>
-      </button>
-      <button
-        type="button"
-        aria-label={`Delete ${day.date || "day"}`}
-        title="Delete"
-        onClick={onDelete}
-        className="absolute top-2 right-2 grid size-8 place-items-center rounded-full text-neutral-400 opacity-100 hover:bg-black/5 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 dark:hover:bg-white/10 [@media(hover:none)]:opacity-100 [&_svg]:size-4"
-      >
-        <CloseIcon />
-      </button>
-    </li>
+      <span className="text-xs text-neutral-500">
+        {plural(mealRows.length, "meal")}
+        {nn.missing > 0 ? ` · ${nn.missing} without nutrition info` : ""}
+      </span>
+    </RowCard>
   );
 }
 
@@ -114,7 +101,6 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>(isPlan ? "date-asc" : "date-desc");
   const [archivedShelf, setArchivedShelf] = useState(false);
-  const [page, setPage] = useState(0);
 
   const items = ctx.data[col];
   const liveList = useMemo(() => live(items), [items]);
@@ -162,9 +148,6 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
 
   const hasFilters = Boolean(sort !== defaultSort || archivedShelf);
   const sortLabel = SORTS.find((s) => s.value === sort)?.label ?? "Date";
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pages - 1);
-  const rows = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
 
   const filterMenu = (
     <>
@@ -172,10 +155,7 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
         <GlassMenuLabel>Show</GlassMenuLabel>
         <GlassMenuRadioGroup
           value={archivedShelf ? "archive" : "active"}
-          onValueChange={(v) => {
-            setArchivedShelf(v === "archive");
-            setPage(0);
-          }}
+          onValueChange={(v) => setArchivedShelf(v === "archive")}
         >
           <GlassMenuRadioItem value="active">Active ({liveList.length})</GlassMenuRadioItem>
           <GlassMenuRadioItem value="archive">Archive ({archivedCount})</GlassMenuRadioItem>
@@ -185,13 +165,7 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
       <GlassMenuSub>
         <GlassMenuSubTrigger>Sort: {sortLabel}</GlassMenuSubTrigger>
         <GlassMenuSubContent>
-          <GlassMenuRadioGroup
-            value={sort}
-            onValueChange={(v) => {
-              setSort(v as SortKey);
-              setPage(0);
-            }}
-          >
+          <GlassMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SortKey)}>
             {SORTS.map((s) => (
               <GlassMenuRadioItem key={s.value} value={s.value}>
                 {s.label}
@@ -207,7 +181,6 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
             onSelect={() => {
               setSort(defaultSort);
               setArchivedShelf(false);
-              setPage(0);
             }}
           >
             Reset filters
@@ -252,13 +225,10 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
       >
         <ListTools
           query={query}
-          onQuery={(v) => {
-            setQuery(v);
-            setPage(0);
-          }}
-          searchPlaceholder={isPlan ? "Search meal plan…" : "Search meal log…"}
-          filters={filterMenu}
-          filtered={hasFilters}
+          onQuery={setQuery}
+          searchLabel={isPlan ? "Search meal plan" : "Search meal log"}
+          menu={filterMenu}
+          menuChanged={hasFilters}
           newLabel={isPlan ? "New planned day" : "New logged day"}
           onNew={
             archivedShelf
@@ -268,51 +238,18 @@ export function MealDaysView({ ctx, col }: { ctx: AppCtx; col: MealCollectionKey
         />
       </TabHero>
 
-      {hasFilters && (
-        <p className="mb-2 px-1 text-sm text-neutral-500">
-          {[
-            archivedShelf ? "Archive" : "",
-            sort !== defaultSort ? `Sorted by ${sortLabel.toLowerCase()}` : "",
-            plural(filtered.length, noun),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-
-      {rows.length === 0 ? (
-        <Panel className="py-8 text-center">
-          <Hint>
-            {query.trim()
-              ? `Nothing matches “${query.trim()}”.`
-              : archivedShelf
-                ? "Nothing archived."
-                : isPlan
-                  ? "No planned days yet — add one with +."
-                  : "No meals logged yet — add a day with +, or copy one from Meal plan."}
-          </Hint>
-        </Panel>
+      {filtered.length === 0 ? (
+        <EmptyPanel>{emptyText(query, archivedShelf, isPlan)}</EmptyPanel>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {rows.map((day) => (
-            <MealDayRow
-              key={day.id}
-              day={day}
-              ctx={ctx}
-              onOpen={() => ctx.go({ kind: "meal", col, id: day.id })}
-              onDelete={() => void runDeleteMealDay(ctx, col, day)}
-            />
-          ))}
-        </ul>
+        <GrowingList
+          items={filtered}
+          step={STEP}
+          resetKey={`${query}|${archivedShelf}|${sort}`}
+          keyOf={(day) => day.id}
+        >
+          {(day) => <MealDayCard day={day} col={col} ctx={ctx} />}
+        </GrowingList>
       )}
-
-      <Pager
-        page={safePage}
-        pages={pages}
-        total={filtered.length}
-        pageSize={PAGE_SIZE}
-        onPage={setPage}
-      />
     </div>
   );
 }

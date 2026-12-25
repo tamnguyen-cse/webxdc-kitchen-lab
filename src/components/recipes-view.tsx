@@ -1,22 +1,21 @@
 import { useMemo, useState } from "react";
 
 import { RecipesIcon, StarIcon } from "@/components/icons";
-import { ListTools } from "@/components/list-tools";
 import { runDeleteRecipe } from "@/components/recipe-sheets";
-import { Hint, Pager, Panel, Pill } from "@/components/ui";
+import { Pill } from "@/components/ui";
 import {
   type Recipe,
+  experimentsOf,
   hashColor,
   live,
   optColor,
   optNames,
   present,
-  experimentsOf,
 } from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
 import { plural } from "@/lib/units";
 import {
-  CloseIcon,
+  EmptyPanel,
   GlassMenuCheckboxItem,
   GlassMenuGroup,
   GlassMenuItem,
@@ -27,6 +26,9 @@ import {
   GlassMenuSub,
   GlassMenuSubContent,
   GlassMenuSubTrigger,
+  GrowingList,
+  ListTools,
+  RowCard,
   TabHero,
 } from "@/ui";
 
@@ -38,19 +40,15 @@ const SORTS: { value: SortKey; label: string }[] = [
   { value: "created", label: "Created" },
 ];
 
-const PAGE_SIZE = 15;
+const STEP = 20;
 
-function RecipeRow({
-  r,
-  ctx,
-  onOpen,
-  onDelete,
-}: {
-  r: Recipe;
-  ctx: AppCtx;
-  onOpen: () => void;
-  onDelete: () => void;
-}) {
+function emptyText(query: string, filtered: boolean, archivedShelf: boolean): string {
+  if (query.trim()) return `No recipes match “${query.trim()}”.`;
+  if (filtered) return "No recipes match these filters.";
+  return archivedShelf ? "Nothing archived." : "No recipes yet. Add one with +.";
+}
+
+function RecipeCard({ r, ctx }: { r: Recipe; ctx: AppCtx }) {
   const experiments = experimentsOf(ctx.data, r.id).length;
   const timeBits = [
     r.servings ? plural(r.servings, "serving") : "",
@@ -65,59 +63,46 @@ function RecipeRow({
   const hasPills = Boolean(r.cuisine || r.tags.length || r.archived);
 
   return (
-    <li className="group relative">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full flex-col gap-1.5 rounded-2xl bg-white px-4 py-3.5 pr-12 text-left shadow-sm transition-colors hover:bg-neutral-50 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
-      >
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[16px] font-semibold tracking-tight">
-            {r.name || "Untitled"}
-          </span>
-          {r.favorite && !r.archived && (
-            <span className="shrink-0 text-amber-500" aria-label="Favorite">
-              <StarIcon filled />
-            </span>
-          )}
+    <RowCard
+      name={r.name || "recipe"}
+      onOpen={() => ctx.go({ kind: "recipe", id: r.id })}
+      onDelete={() => void runDeleteRecipe(ctx, r)}
+    >
+      <span className="flex w-full items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[16px] font-semibold tracking-tight">
+          {r.name || "Untitled"}
         </span>
-
-        {hasPills && (
-          <span className="flex flex-wrap gap-1.5">
-            {r.cuisine && (
-              <Pill text={r.cuisine} colour={optColor(ctx.data, "cuisines", r.cuisine)} />
-            )}
-            {r.tags.map((t) => (
-              <Pill key={t} text={t} colour={hashColor(t)} />
-            ))}
-            {r.archived && <Pill text={`archived ${r.archived}`} colour="gray" />}
+        {r.favorite && !r.archived && (
+          <span className="shrink-0 text-amber-500" aria-label="Favorite">
+            <StarIcon filled />
           </span>
         )}
+      </span>
 
-        {timeBits.length > 0 && (
-          <span className="text-sm text-neutral-600 dark:text-neutral-400">
-            {timeBits.join(" · ")}
-          </span>
-        )}
+      {hasPills && (
+        <span className="flex flex-wrap gap-1.5">
+          {r.cuisine && (
+            <Pill text={r.cuisine} colour={optColor(ctx.data, "cuisines", r.cuisine)} />
+          )}
+          {r.tags.map((t) => (
+            <Pill key={t} text={t} colour={hashColor(t)} />
+          ))}
+          {r.archived && <Pill text={`archived ${r.archived}`} colour="gray" />}
+        </span>
+      )}
 
-        <span className="text-xs text-neutral-500">{countBits.join(" · ")}</span>
+      {timeBits.length > 0 && (
+        <span className="text-sm text-neutral-600 dark:text-neutral-400">
+          {timeBits.join(" · ")}
+        </span>
+      )}
 
-        {r.notes && (
-          <span className="line-clamp-2 text-sm whitespace-pre-line text-neutral-500">
-            {r.notes}
-          </span>
-        )}
-      </button>
-      <button
-        type="button"
-        aria-label={`Delete ${r.name || "recipe"}`}
-        title="Delete"
-        onClick={onDelete}
-        className="absolute top-2 right-2 grid size-8 place-items-center rounded-full text-neutral-400 opacity-100 hover:bg-black/5 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 dark:hover:bg-white/10 [@media(hover:none)]:opacity-100 [&_svg]:size-4"
-      >
-        <CloseIcon />
-      </button>
-    </li>
+      <span className="text-xs text-neutral-500">{countBits.join(" · ")}</span>
+
+      {r.notes && (
+        <span className="line-clamp-2 text-sm whitespace-pre-line text-neutral-500">{r.notes}</span>
+      )}
+    </RowCard>
   );
 }
 
@@ -128,7 +113,6 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
   const [favOnly, setFavOnly] = useState(false);
   const [sort, setSort] = useState<SortKey>("name");
   const [archivedShelf, setArchivedShelf] = useState(false);
-  const [page, setPage] = useState(0);
 
   const all = useMemo(() => present(ctx.data.recipes), [ctx.data.recipes]);
   const liveList = useMemo(() => live(all), [all]);
@@ -176,9 +160,6 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
     activeCuisine || activeTag || favOnly || sort !== "name" || archivedShelf,
   );
   const sortLabel = SORTS.find((s) => s.value === sort)?.label ?? "Name";
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pages - 1);
-  const rows = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
 
   const filterMenu = (
     <>
@@ -186,44 +167,16 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
         <GlassMenuLabel>Show</GlassMenuLabel>
         <GlassMenuRadioGroup
           value={archivedShelf ? "archive" : "active"}
-          onValueChange={(v) => {
-            setArchivedShelf(v === "archive");
-            setPage(0);
-          }}
+          onValueChange={(v) => setArchivedShelf(v === "archive")}
         >
           <GlassMenuRadioItem value="active">Active ({liveList.length})</GlassMenuRadioItem>
           <GlassMenuRadioItem value="archive">Archive ({archivedCount})</GlassMenuRadioItem>
         </GlassMenuRadioGroup>
       </GlassMenuGroup>
       <GlassMenuSeparator />
-      <GlassMenuCheckboxItem
-        value="favorites"
-        checked={favOnly}
-        onCheckedChange={(checked) => {
-          setFavOnly(checked);
-          setPage(0);
-        }}
-      >
+      <GlassMenuCheckboxItem value="favorites" checked={favOnly} onCheckedChange={setFavOnly}>
         Favorites only
       </GlassMenuCheckboxItem>
-      <GlassMenuSub>
-        <GlassMenuSubTrigger>Sort: {sortLabel}</GlassMenuSubTrigger>
-        <GlassMenuSubContent>
-          <GlassMenuRadioGroup
-            value={sort}
-            onValueChange={(v) => {
-              setSort(v as SortKey);
-              setPage(0);
-            }}
-          >
-            {SORTS.map((s) => (
-              <GlassMenuRadioItem key={s.value} value={s.value}>
-                {s.label}
-              </GlassMenuRadioItem>
-            ))}
-          </GlassMenuRadioGroup>
-        </GlassMenuSubContent>
-      </GlassMenuSub>
       {cuisines.length > 0 && (
         <GlassMenuSub>
           <GlassMenuSubTrigger>
@@ -233,10 +186,7 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
             <GlassMenuRadioGroup
               className="max-h-72 overflow-y-auto"
               value={activeCuisine || "*"}
-              onValueChange={(v) => {
-                setCuisine(v === "*" ? "" : v);
-                setPage(0);
-              }}
+              onValueChange={(v) => setCuisine(v === "*" ? "" : v)}
             >
               <GlassMenuRadioItem value="*">All cuisines</GlassMenuRadioItem>
               {cuisines.map((c) => (
@@ -255,10 +205,7 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
             <GlassMenuRadioGroup
               className="max-h-72 overflow-y-auto"
               value={activeTag || "*"}
-              onValueChange={(v) => {
-                setTag(v === "*" ? "" : v);
-                setPage(0);
-              }}
+              onValueChange={(v) => setTag(v === "*" ? "" : v)}
             >
               <GlassMenuRadioItem value="*">All tags</GlassMenuRadioItem>
               {tags.map((t) => (
@@ -270,6 +217,18 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
           </GlassMenuSubContent>
         </GlassMenuSub>
       )}
+      <GlassMenuSub>
+        <GlassMenuSubTrigger>Sort: {sortLabel}</GlassMenuSubTrigger>
+        <GlassMenuSubContent>
+          <GlassMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SortKey)}>
+            {SORTS.map((s) => (
+              <GlassMenuRadioItem key={s.value} value={s.value}>
+                {s.label}
+              </GlassMenuRadioItem>
+            ))}
+          </GlassMenuRadioGroup>
+        </GlassMenuSubContent>
+      </GlassMenuSub>
       {hasFilters && (
         <>
           <GlassMenuSeparator />
@@ -280,7 +239,6 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
               setFavOnly(false);
               setSort("name");
               setArchivedShelf(false);
-              setPage(0);
             }}
           >
             Reset filters
@@ -321,13 +279,10 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
       >
         <ListTools
           query={query}
-          onQuery={(v) => {
-            setQuery(v);
-            setPage(0);
-          }}
-          searchPlaceholder="Search recipes…"
-          filters={filterMenu}
-          filtered={hasFilters}
+          onQuery={setQuery}
+          searchLabel="Search recipes"
+          menu={filterMenu}
+          menuChanged={hasFilters}
           newLabel="New recipe"
           onNew={
             archivedShelf ? null : () => ctx.go({ kind: "recipe-edit", id: null, fromView: false })
@@ -335,52 +290,20 @@ export function RecipesView({ ctx }: { ctx: AppCtx }) {
         />
       </TabHero>
 
-      {hasFilters && (
-        <p className="mb-2 px-1 text-sm text-neutral-500">
-          {[
-            archivedShelf ? "Archive" : "",
-            favOnly ? "Favorites" : "",
-            activeCuisine ? `Cuisine: ${activeCuisine}` : "",
-            activeTag ? `Tag: ${activeTag}` : "",
-            sort !== "name" ? `Sorted by ${sortLabel.toLowerCase()}` : "",
-            plural(filtered.length, "recipe"),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-
-      {rows.length === 0 ? (
-        <Panel className="py-8 text-center">
-          <Hint>
-            {query.trim() || activeCuisine || activeTag || favOnly
-              ? `Nothing matches “${query.trim() || activeCuisine || activeTag || "favorites"}”.`
-              : archivedShelf
-                ? "Nothing archived."
-                : "No recipes yet — add one with +, or open Settings to restore a backup."}
-          </Hint>
-        </Panel>
+      {filtered.length === 0 ? (
+        <EmptyPanel>
+          {emptyText(query, Boolean(activeCuisine || activeTag || favOnly), archivedShelf)}
+        </EmptyPanel>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {rows.map((r) => (
-            <RecipeRow
-              key={r.id}
-              r={r}
-              ctx={ctx}
-              onOpen={() => ctx.go({ kind: "recipe", id: r.id })}
-              onDelete={() => void runDeleteRecipe(ctx, r)}
-            />
-          ))}
-        </ul>
+        <GrowingList
+          items={filtered}
+          step={STEP}
+          resetKey={`${query}|${archivedShelf}|${activeCuisine}|${activeTag}|${favOnly}|${sort}`}
+          keyOf={(r) => r.id}
+        >
+          {(r) => <RecipeCard r={r} ctx={ctx} />}
+        </GrowingList>
       )}
-
-      <Pager
-        page={safePage}
-        pages={pages}
-        total={filtered.length}
-        pageSize={PAGE_SIZE}
-        onPage={setPage}
-      />
     </div>
   );
 }

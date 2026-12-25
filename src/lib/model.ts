@@ -1,26 +1,15 @@
 /* Domain types, storage persistence, migrations, pricing and reference helpers. */
 
 import { UNIT_SCALE, UNIT_TO_BASE, normIngUnit, normUnit, plural, today } from "@/lib/units";
+import { COLOURS, type Colour, colourOf } from "@/ui/colours";
+
+export { COLOURS, type Colour };
 
 export const STORAGE_KEY = "kitchen-lab-v1";
 /** The data shape this build writes. Data marked with a higher one is refused, never converted. */
 export const DATA_VERSION = 2;
 export const THEME_KEY = "kitchen-lab-theme";
 export const APP_KEYS = [STORAGE_KEY, THEME_KEY] as const;
-
-export const COLOURS = [
-  "gray",
-  "brown",
-  "orange",
-  "yellow",
-  "green",
-  "cyan",
-  "blue",
-  "purple",
-  "pink",
-  "red",
-] as const;
-export type Colour = (typeof COLOURS)[number];
 
 const HASH_COLORS: readonly Colour[] = COLOURS.filter((c) => c !== "cyan");
 
@@ -186,6 +175,8 @@ export function hashColor(text: string): Colour {
 export function isColour(v: unknown): v is Colour {
   return typeof v === "string" && (COLOURS as readonly string[]).includes(v);
 }
+
+export { colourOf };
 
 export function nextId(col: CollectionKey): string {
   return `${ID_PFX[col]}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;

@@ -1,7 +1,6 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { AnalyticsView } from "@/components/analytics-view";
-import { AskHost } from "@/components/ask";
 import {
   AnalyticsIcon,
   IngredientsIcon,
@@ -22,15 +21,22 @@ import type { AppCtx, MainTab, Nav, Tab } from "@/lib/nav";
 import { useAppData } from "@/lib/use-app-data";
 import {
   AFTER_DIALOG_MS,
+  AskHost,
   GearIcon,
   GlassButton,
   GlassTabBar,
   GlassToaster,
   TINTED,
   TitleBar,
+  isTyping,
+  overPage,
   toast,
   useBackScreen,
   useGlassBar,
+  usePageOpen,
+  useTabKeys,
+  useTabScroll,
+  useTabSwipe,
   useWarmToasts,
 } from "@/ui";
 
@@ -42,186 +48,96 @@ const NAV_TABS: readonly { value: MainTab; label: string; icon: ReactNode }[] = 
   { value: "analytics", label: "Analytics", icon: <AnalyticsIcon /> },
 ];
 
-const OVERLAY_SEL = "[role=alertdialog], [role=dialog], [role=menu], [role=listbox]";
-
-function hasOpenOverlay(): boolean {
-  for (const el of document.querySelectorAll(OVERLAY_SEL)) {
-    if (el.closest("[hidden], [data-closed], [inert]")) continue;
-    if (el.checkVisibility?.() ?? true) return true;
-  }
-  return false;
-}
-
-/**
- * Each tab keeps its own window scroll, since one window scroll serves every view: the tab
- * switched to is scrolled back to where it was left before it paints.
- */
-function useTabScroll(tab: Tab): () => void {
-  const shown = useRef(tab);
-  const saved = useRef<Partial<Record<Tab, number>>>({});
-  useLayoutEffect(() => {
-    if (shown.current === tab) return;
-    shown.current = tab;
-    scrollTo(0, saved.current[tab] ?? 0);
-  }, [tab]);
-  return useCallback(() => {
-    saved.current[shown.current] = scrollY;
-  }, []);
-}
-
-function useShortcuts({
-  tab,
-  prevTab,
+/** Recipe-specific view page keys: S opens Scale, F toggles Favorite. */
+function useRecipeKeys({
   nav,
-  onTab,
-  onOpenSettings,
   onNav,
   onToggleFav,
 }: {
-  tab: Tab;
-  prevTab: MainTab;
   nav: Nav;
-  onTab: (next: Tab) => void;
-  onOpenSettings: () => void;
   onNav: (next: Nav) => void;
   onToggleFav: (id: string) => void;
 }) {
   useEffect(() => {
+    if (nav?.kind !== "recipe") return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      const typing =
-        !!target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable);
-      if (typing) return;
-
+      const target = e.target instanceof Element ? e.target : null;
+      if (isTyping(target) || overPage()) return;
       const k = e.key.toLowerCase();
-      if (nav !== null) {
-        if (k === "e") {
-          if (nav.kind === "recipe") {
-            e.preventDefault();
-            onNav({ kind: "recipe-edit", id: nav.id, fromView: true });
-          } else if (nav.kind === "ingredient") {
-            e.preventDefault();
-            onNav({ kind: "ingredient-edit", id: nav.id, fromView: true });
-          } else if (nav.kind === "meal") {
-            e.preventDefault();
-            onNav({ kind: "meal-edit", col: nav.col, id: nav.id, fromView: true });
-          }
-        } else if (nav.kind === "recipe" && k === "s") {
-          e.preventDefault();
-          onNav({ kind: "scale", id: nav.id });
-        } else if (nav.kind === "recipe" && k === "f") {
-          e.preventDefault();
-          onToggleFav(nav.id);
-        }
-        return;
-      }
-
-      if (hasOpenOverlay()) return;
-      if (e.key === "Escape" && tab === "settings") onTab(prevTab);
-      else if (e.key === "1") onTab("recipes");
-      else if (e.key === "2") onTab("ingredients");
-      else if (e.key === "3") onTab("meal_plan");
-      else if (e.key === "4") onTab("meal_log");
-      else if (e.key === "5") onTab("analytics");
-      else if (e.key === "6" || e.key === ",") onOpenSettings();
-      else if (e.key === "?") onNav({ kind: "help" });
-      else if (k === "n") {
-        if (tab === "recipes") onNav({ kind: "recipe-edit", id: null, fromView: false });
-        else if (tab === "ingredients")
-          onNav({ kind: "ingredient-edit", id: null, fromView: false });
-        else if (tab === "meal_plan" || tab === "meal_log") {
-          onNav({ kind: "meal-edit", col: tab, id: null, fromView: false });
-        } else return;
-      } else if (e.key === "/") {
-        const search = document.querySelector<HTMLInputElement>(
-          'section:not([hidden]) input[type="search"]',
-        );
-        if (!search) return;
+      if (k === "s") {
         e.preventDefault();
-        search.focus();
-        return;
-      } else {
-        return;
+        onNav({ kind: "scale", id: nav.id });
+      } else if (k === "f") {
+        e.preventDefault();
+        onToggleFav(nav.id);
       }
-      e.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [nav, onNav, onOpenSettings, onTab, onToggleFav, prevTab, tab]);
+  }, [nav, onNav, onToggleFav]);
 }
 
-function TopBar({ glassBar, onSettings }: { glassBar: boolean; onSettings: () => void }) {
-  const brand = (
-    <span className="flex min-w-0 items-center gap-2">
-      <img src="./icon.png" alt="" width={28} height={28} className="rounded-lg" />
-      <span className="truncate text-[15px] font-semibold">Kitchen Lab</span>
-    </span>
+function TopBar({ onSettings }: { onSettings: () => void }) {
+  const glassBar = useGlassBar();
+  const pageOpen = usePageOpen();
+  const content: ReactNode = (
+    <>
+      <img src="icon.png" alt="" width={28} height={28} className="rounded-lg" />
+      <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">Kitchen Lab</span>
+      <GlassButton
+        aria-label="Settings"
+        title="Settings (,)"
+        icon={<GearIcon />}
+        material="tinted"
+        className={`w-10 shrink-0 !px-0 ${TINTED}`}
+        onClick={onSettings}
+      />
+    </>
   );
 
-  const gear = (
-    <GlassButton
-      aria-label="Settings"
-      title="Settings"
-      icon={<GearIcon />}
-      material="tinted"
-      className={`w-10 !px-0 ${TINTED}`}
-      onClick={onSettings}
-    />
-  );
-
-  if (glassBar) {
-    return (
-      <TitleBar soft>
-        <span className="min-w-0 flex-1">{brand}</span>
-        {gear}
-      </TitleBar>
-    );
-  }
   return (
-    <header className="mb-2 flex h-14 items-center justify-between gap-2">
-      {brand}
-      {gear}
-    </header>
+    <div className={pageOpen ? "invisible" : ""}>
+      {glassBar ? (
+        <TitleBar soft>{content}</TitleBar>
+      ) : (
+        <header className="mb-2 flex h-14 items-center gap-2">{content}</header>
+      )}
+    </div>
   );
 }
 
 export function App() {
   const { data, error, change, replace, reload } = useAppData();
-  const [tab, setTab] = useState<Tab>("recipes");
-  const [prevTab, setPrevTab] = useState<MainTab>("recipes");
+  const [tab, setTab] = useState<MainTab>("recipes");
+  const [settings, setSettings] = useState(false);
   const [nav, setNav] = useState<Nav>(null);
-  const glassBar = useGlassBar();
-  const leaveTab = useTabScroll(tab);
+  const sliding = useRef<HTMLDivElement>(null);
+  const currentTab: Tab = settings ? "settings" : tab;
+  const { leave, savedOf } = useTabScroll<Tab>(currentTab);
 
   useWarmToasts();
 
-  const switchTab = useCallback(
+  const goTab = useCallback(
     (next: Tab) => {
-      leaveTab();
-      if (next !== "settings") setPrevTab(next);
-      setTab(next);
+      leave();
+      setSettings(next === "settings");
+      if (next !== "settings") setTab(next);
     },
-    [leaveTab],
+    [leave],
   );
 
   const toggleSettings = useCallback(() => {
-    if (tab !== "settings") {
-      leaveTab();
-      setPrevTab(tab);
-      setTab("settings");
-    } else {
-      leaveTab();
-      setTab(prevTab);
-    }
-  }, [leaveTab, prevTab, tab]);
+    goTab(settings ? tab : "settings");
+  }, [goTab, settings, tab]);
 
-  const leaveSettings = useCallback(() => {
-    if (tab === "settings") {
-      leaveTab();
-      setTab(prevTab);
-    }
-  }, [leaveTab, prevTab, tab]);
+  const toTab = useCallback(
+    (index: number) => {
+      const target = NAV_TABS[index];
+      if (target) goTab(target.value);
+    },
+    [goTab],
+  );
 
   const notify = useCallback((text: string) => {
     setTimeout(() => toast.success(text), AFTER_DIALOG_MS);
@@ -239,76 +155,73 @@ export function App() {
     [change],
   );
 
-  useBackScreen(tab === "settings", leaveSettings);
-  useShortcuts({
-    tab,
-    prevTab,
-    nav,
-    onTab: switchTab,
-    onOpenSettings: toggleSettings,
-    onNav: setNav,
-    onToggleFav: toggleFav,
+  useBackScreen(settings, () => goTab(tab));
+  useTabKeys({
+    tabs: NAV_TABS.length,
+    onTab: toTab,
+    onSettings: toggleSettings,
+    onHelp: () => setNav({ kind: "help" }),
   });
+  useTabSwipe(
+    sliding,
+    NAV_TABS.findIndex((t) => t.value === tab),
+    NAV_TABS.length,
+    !settings && nav === null,
+    toTab,
+    (index) => savedOf(NAV_TABS[index]?.value ?? "recipes"),
+  );
+  useRecipeKeys({ nav, onNav: setNav, onToggleFav: toggleFav });
 
   const ctx: AppCtx = {
     data,
     change,
     replace,
     reload,
-    tab,
-    switchTab,
+    tab: currentTab,
+    switchTab: goTab,
     go: setNav,
     notify,
   };
 
-  const pageOpen =
-    nav?.kind === "recipe" ||
-    nav?.kind === "scale" ||
-    nav?.kind === "new-exp" ||
-    nav?.kind === "ingredient" ||
-    nav?.kind === "meal" ||
-    ((nav?.kind === "recipe-edit" ||
-      nav?.kind === "ingredient-edit" ||
-      nav?.kind === "meal-edit") &&
-      nav.fromView);
+  const shows = (t: MainTab) => !settings && tab === t;
 
   return (
     <div className="app-shell mx-auto min-h-dvh max-w-2xl overflow-x-clip px-4 pt-[max(16px,env(safe-area-inset-top))] pb-[calc(112px+env(safe-area-inset-bottom))]">
       {/* Hidden while a full-screen record page is open so shell glass never melts into its bar. */}
-      <div hidden={pageOpen}>
-        <TopBar glassBar={glassBar} onSettings={toggleSettings} />
+      <TopBar onSettings={toggleSettings} />
+
+      <div ref={sliding}>
+        {error && (
+          <p
+            role="alert"
+            className="mb-4 rounded-2xl bg-red-100 p-4 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+          >
+            Saved data could not be read, so nothing is saved until this is fixed: {error}
+          </p>
+        )}
+
+        {/* Keep all views mounted so switching tabs never rebuilds WebGL glass mid-animation. */}
+        <main className="relative">
+          <section role="tabpanel" aria-label="Recipes" hidden={!shows("recipes")}>
+            <RecipesView ctx={ctx} />
+          </section>
+          <section role="tabpanel" aria-label="Ingredients" hidden={!shows("ingredients")}>
+            <IngredientsView ctx={ctx} />
+          </section>
+          <section role="tabpanel" aria-label="Meal plan" hidden={!shows("meal_plan")}>
+            <MealDaysView ctx={ctx} col="meal_plan" />
+          </section>
+          <section role="tabpanel" aria-label="Meal log" hidden={!shows("meal_log")}>
+            <MealDaysView ctx={ctx} col="meal_log" />
+          </section>
+          <section role="tabpanel" aria-label="Analytics" hidden={!shows("analytics")}>
+            <AnalyticsView ctx={ctx} />
+          </section>
+          <section aria-label="Settings" hidden={!settings}>
+            <SettingsView ctx={ctx} />
+          </section>
+        </main>
       </div>
-
-      {error && (
-        <p
-          role="alert"
-          className="mb-4 rounded-2xl bg-red-100 p-4 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
-        >
-          Saved data could not be read, so nothing is saved until this is fixed: {error}
-        </p>
-      )}
-
-      {/* Keep all views mounted so switching tabs never rebuilds WebGL glass mid-animation. */}
-      <main>
-        <section role="tabpanel" aria-label="Recipes" hidden={tab !== "recipes"}>
-          <RecipesView ctx={ctx} />
-        </section>
-        <section role="tabpanel" aria-label="Ingredients" hidden={tab !== "ingredients"}>
-          <IngredientsView ctx={ctx} />
-        </section>
-        <section role="tabpanel" aria-label="Meal plan" hidden={tab !== "meal_plan"}>
-          <MealDaysView ctx={ctx} col="meal_plan" />
-        </section>
-        <section role="tabpanel" aria-label="Meal log" hidden={tab !== "meal_log"}>
-          <MealDaysView ctx={ctx} col="meal_log" />
-        </section>
-        <section role="tabpanel" aria-label="Analytics" hidden={tab !== "analytics"}>
-          <AnalyticsView ctx={ctx} />
-        </section>
-        <section role="tabpanel" aria-label="Settings" hidden={tab !== "settings"}>
-          <SettingsView ctx={ctx} onBack={glassBar ? undefined : leaveSettings} />
-        </section>
-      </main>
 
       <RecipeViewPage ctx={ctx} nav={nav} />
       <RecipeEditSheet ctx={ctx} nav={nav} />
@@ -326,12 +239,15 @@ export function App() {
       {/* The dock: an icon over a word for each tab, and a selection that lifts into a lens under a
           finger and can be dragged along the bar. Its glass reaches past the bar, so
           `overflow-x-clip` cuts it at the screen's edge. */}
-      <nav className="pointer-events-none fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-10 flex justify-center overflow-x-clip px-4">
+      <nav
+        aria-label="Tabs"
+        className="pointer-events-none fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-10 flex justify-center overflow-x-clip px-4"
+      >
         <GlassTabBar
-          aria-label="Sections"
+          aria-label="Tabs"
           className="pointer-events-auto"
-          value={tab === "settings" ? null : tab}
-          onValueChange={switchTab}
+          value={settings ? null : tab}
+          onValueChange={goTab}
           items={NAV_TABS}
         />
       </nav>

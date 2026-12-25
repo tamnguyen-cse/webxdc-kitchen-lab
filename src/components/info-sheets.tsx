@@ -1,10 +1,9 @@
-import { Sheet } from "@/components/sheet";
-import { BlockTitle, Pill, Row, Rows } from "@/components/ui";
+import { Pill } from "@/components/ui";
 import { APP_KEYS, STORAGE_KEY, present } from "@/lib/model";
 import { type AppCtx, type Nav, useLatest } from "@/lib/nav";
 import { plural } from "@/lib/units";
 import { inMessenger } from "@/lib/webxdc";
-import { GlassDialogClose } from "@/ui";
+import { BlockTitle, InfoDialog, Row, Rows } from "@/ui";
 
 const CHANGES = [
   {
@@ -130,14 +129,9 @@ export function AboutSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const latest = CHANGES[0];
 
   return (
-    <Sheet
-      open={open}
-      title="About"
-      onClose={() => ctx.go(null)}
-      footer={<GlassDialogClose variant="solid">Done</GlassDialogClose>}
-    >
+    <InfoDialog open={open} title="About" onClose={() => ctx.go(null)}>
       <div className="flex flex-col items-center gap-1 text-center">
-        <img src="./icon.png" alt="" className="size-16 rounded-2xl shadow-xs" />
+        <img src="icon.png" alt="" className="size-16 rounded-2xl shadow-xs" />
         <p className="text-sm opacity-70">
           Version {APP_VERSION} · updated {latest?.date}
         </p>
@@ -187,7 +181,7 @@ export function AboutSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
           <code className="text-sm">{STORAGE_KEY}</code>
         </Row>
       </Rows>
-    </Sheet>
+    </InfoDialog>
   );
 }
 
@@ -196,12 +190,7 @@ export function HelpSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const touch = typeof window !== "undefined" && matchMedia("(hover: none)").matches;
 
   return (
-    <Sheet
-      open={open}
-      title="Help"
-      onClose={() => ctx.go(null)}
-      footer={<GlassDialogClose variant="solid">Done</GlassDialogClose>}
-    >
+    <InfoDialog open={open} title="Help" onClose={() => ctx.go(null)}>
       <ol className="flex flex-col gap-3">
         {HELP_STEPS.map(([title, text], i) => (
           <li key={title} className="flex gap-3">
@@ -221,6 +210,7 @@ export function HelpSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
           <BlockTitle>On a phone or tablet</BlockTitle>
           <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm">
             <li>Switch tabs from the frosted glass dock at the bottom.</li>
+            <li>Swipe sideways to switch tabs; swipe down to close a record page.</li>
             <li>The messenger’s Back button closes menus, panes, record pages, and Settings.</li>
           </ul>
         </>
@@ -233,12 +223,13 @@ export function HelpSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
             <Row label="New record">N</Row>
             <Row label="Focus search">/</Row>
             <Row label="Edit open view">E</Row>
+            <Row label="Duplicate open view">D</Row>
             <Row label="Scale open recipe">S</Row>
             <Row label="Favorite open recipe">F</Row>
             <Row label="Help">?</Row>
           </Rows>
         </>
       )}
-    </Sheet>
+    </InfoDialog>
   );
 }

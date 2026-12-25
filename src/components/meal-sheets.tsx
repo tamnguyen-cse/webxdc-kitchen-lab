@@ -1,22 +1,7 @@
 import { useMemo, useState } from "react";
 
-import { ask, confirmArchive, confirmDeleteOrArchive, tell } from "@/components/ask";
 import { type NameRef, PickCancelled, recipePicker } from "@/components/pick-entry";
-import { RecordPage } from "@/components/record-page";
-import { Sheet } from "@/components/sheet";
-import {
-  Banner,
-  BlockTitle,
-  DangerButton,
-  Hint,
-  Panel,
-  Pill,
-  Row,
-  Rows,
-  Select,
-  fieldClass,
-  keyedItems,
-} from "@/components/ui";
+import { Banner, Hint, Panel, Pill, fieldClass, keyedItems, parseDecimal } from "@/components/ui";
 import {
   type AppState,
   MEAL_SLOTS,
@@ -33,7 +18,20 @@ import {
 import { type AppCtx, type Nav, useLatest } from "@/lib/nav";
 import { fmtMacros, mealDayNutrition, mealEntryNutrition } from "@/lib/nutrition";
 import { fmtNum, plural, today } from "@/lib/units";
-import { GlassButton, GlassDialogClose, TINTED } from "@/ui";
+import {
+  ask,
+  BlockTitle,
+  CloseIcon,
+  confirmDelete,
+  EditorPage,
+  GlassButton,
+  GlassSelect,
+  RecordPage,
+  Row,
+  Rows,
+  tell,
+  TINTED,
+} from "@/ui";
 
 /** Ask to archive or delete a meal day (or delete forever when archived) and apply the choice. */
 export async function runDeleteMealDay(
@@ -42,15 +40,18 @@ export async function runDeleteMealDay(
   day: MealDay,
   onDone?: () => void,
 ): Promise<void> {
-  const pick = await confirmDeleteOrArchive(day.date, { archived: Boolean(day.archived) });
-  if (pick === "archive") {
+  const picked = await confirmDelete({
+    name: day.date,
+    canArchive: !day.archived,
+  });
+  if (picked === "archive") {
     ctx.change((draft) => {
       const rec = draft[col].find((x) => x.id === day.id);
       if (rec) rec.archived = today();
     });
     onDone?.();
     ctx.notify("Day archived");
-  } else if (pick === "delete") {
+  } else if (picked === "delete") {
     ctx.change((draft) => {
       draft[col] = draft[col].filter((x) => x.id !== day.id);
     });
@@ -60,14 +61,8 @@ export async function runDeleteMealDay(
 }
 
 export function MealDayViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
-  const target =
-    nav?.kind === "meal"
-      ? { col: nav.col, id: nav.id }
-      : nav?.kind === "meal-edit" && nav.fromView
-        ? { col: nav.col, id: nav.id ?? nav.copyOf }
-        : null;
+  const target = nav?.kind === "meal" ? { col: nav.col, id: nav.id } : null;
   const day = target ? ctx.data[target.col].find((x) => x.id === target.id) : undefined;
-  const open = Boolean(target && day);
 
   if (!target || !day) return null;
 
@@ -121,16 +116,6 @@ export function MealDayViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     ctx.notify("Copied to Meal log");
   };
 
-  const handleArchive = async () => {
-    if (!(await confirmArchive(day.date))) return;
-    ctx.change((draft) => {
-      const rec = draft[col].find((x) => x.id === day.id);
-      if (rec) rec.archived = today();
-    });
-    ctx.go(null);
-    ctx.notify("Day archived");
-  };
-
   const handleRestore = async () => {
     if (dayOn(ctx.data, col, day.date)) {
       await tell(
@@ -146,43 +131,18 @@ export function MealDayViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     ctx.notify("Day restored");
   };
 
-  const handleDelete = () => runDeleteMealDay(ctx, col, day, () => ctx.go(null));
-
-  const more = arch
-    ? [{ label: "Delete forever", destructive: true, run: () => void handleDelete() }]
-    : [
-        ...(isPlan ? [{ label: "Copy to Meal log", run: () => void copyToLog() }] : []),
-        { label: "Duplicate", run: duplicate },
-        { label: "Archive", run: () => void handleArchive() },
-        { label: "Delete", destructive: true, run: () => void handleDelete() },
-      ];
-
   return (
     <RecordPage
-      open={open}
       crumb={`${isPlan ? "Meal plan" : "Meal log"}${arch ? " / Archive" : ""}`}
       title={day.date || "Untitled"}
       onClose={() => ctx.go(null)}
-      main={
-        arch ? (
-          <GlassButton
-            material="tinted"
-            className="bg-[#0088ff] text-white"
-            onClick={() => void handleRestore()}
-          >
-            Restore
-          </GlassButton>
-        ) : (
-          <GlassButton
-            material="tinted"
-            className={TINTED}
-            onClick={() => ctx.go({ kind: "meal-edit", col, id: day.id, fromView: true })}
-          >
-            Edit
-          </GlassButton>
-        )
-      }
-      more={more}
+      onDelete={() => void runDeleteMealDay(ctx, col, day, () => ctx.go(null))}
+      {...(arch
+        ? { onRestore: () => void handleRestore() }
+        : {
+            onEdit: () => ctx.go({ kind: "meal-edit", col, id: day.id, fromView: true }),
+            onDuplicate: duplicate,
+          })}
     >
       {arch && (
         <Banner>
@@ -196,13 +156,7 @@ export function MealDayViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
       )}
 
       <Rows>
-        <Row label="Meals">
-          {day.meals.length ? (
-            plural(day.meals.length, "meal")
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
-        </Row>
+        <Row label="Meals">{day.meals.length ? plural(day.meals.length, "meal") : null}</Row>
         <Row label="Nutrition">
           {nn.known ? (
             <span className="text-sm tabular-nums">
@@ -214,15 +168,23 @@ export function MealDayViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
                 </span>
               )}
             </span>
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
+          ) : null}
         </Row>
         <Row label="Created">{day.created || "—"}</Row>
         <Row label="Updated">{day.updated || day.created || "—"}</Row>
       </Rows>
 
-      <BlockTitle hint={plural(mealRows.length, "meal")}>Meals</BlockTitle>
+      {isPlan && !arch && (
+        <GlassButton
+          material="tinted"
+          className={`w-full ${TINTED}`}
+          onClick={() => void copyToLog()}
+        >
+          Copy to Meal log
+        </GlassButton>
+      )}
+
+      <BlockTitle>Meals ({mealRows.length})</BlockTitle>
       {mealRows.length === 0 ? (
         <Panel>
           <Hint>No meals yet — tap Edit to add some.</Hint>
@@ -281,7 +243,7 @@ export function MealDayViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
 
       {nn.known && (
         <>
-          <BlockTitle hint="whole day">Nutrition</BlockTitle>
+          <BlockTitle>Nutrition · whole day</BlockTitle>
           <Rows>
             <Row label="Protein">{fmtNum(nn.protein)} g</Row>
             <Row label="Carbs">{fmtNum(nn.carb)} g</Row>
@@ -325,6 +287,11 @@ function nextFreeDate(data: AppState, col: MealCollectionKey, date: string): str
   return iso;
 }
 
+const SLOT_OPTIONS = [
+  { value: "", label: "— slot —" },
+  ...MEAL_SLOTS.map((s) => ({ value: s, label: s })),
+];
+
 function MealDayEditorForm({
   ctx,
   col,
@@ -356,6 +323,7 @@ function MealDayEditorForm({
   );
   const [date, setDate] = useState(initialDate);
   const [meals, setMeals] = useState<MealDraftRow[]>(initialMeals);
+  const [tried, setTried] = useState(false);
   const [nextRowId, setNextRowId] = useState(initialMeals.length + 1);
   const dirty =
     Boolean(source) ||
@@ -370,10 +338,7 @@ function MealDayEditorForm({
     [ctx.data.recipes],
   );
 
-  const slotOptions = useMemo(
-    () => [{ value: "", label: "— slot —" }, ...MEAL_SLOTS.map((s) => ({ value: s, label: s }))],
-    [],
-  );
+  const dateError = tried && !date.trim() ? "Pick a date." : undefined;
 
   const closeBack = () => {
     const back = existing ?? source;
@@ -392,11 +357,11 @@ function MealDayEditorForm({
       // One question at a time: each may open an alert.
       // oxlint-disable-next-line no-await-in-loop
       const id = title ? await pick(title, m.ref) : undefined;
-      const s = parseFloat(m.servings);
+      const s = parseDecimal(m.servings);
       out.push({
         slot,
         ...(id ? { recipe_id: id } : title ? { title } : {}),
-        servings: Number.isFinite(s) && s > 0 ? s : "",
+        servings: s !== null && s > 0 ? s : "",
         note,
       });
     }
@@ -404,11 +369,9 @@ function MealDayEditorForm({
   };
 
   const save = async () => {
+    setTried(true);
     const trimmedDate = date.trim();
-    if (!trimmedDate) {
-      void tell("Date is required.");
-      return;
-    }
+    if (!trimmedDate) return;
     const taken =
       trimmedDate === existing?.date ? undefined : dayOn(ctx.data, col, trimmedDate, existing?.id);
     if (taken) {
@@ -447,33 +410,17 @@ function MealDayEditorForm({
       }
     });
     ctx.notify(existing ? "Day saved" : isPlan ? "Planned day added" : "Logged day added");
-    onDone(fromView ? { kind: "meal", col, id: record.id } : null);
-  };
-
-  const handleDelete = async () => {
-    if (existing) await runDeleteMealDay(ctx, col, existing, () => onDone(null));
+    onDone(existing && fromView ? { kind: "meal", col, id: record.id } : null);
   };
 
   const datalistId = `meal-recipe-list-${col}`;
 
   return (
-    <Sheet
-      open
-      title={`${existing ? "Edit" : "New"} ${isPlan ? "planned day" : "logged day"}`}
+    <EditorPage
+      crumb={`${isPlan ? "Meal plan" : "Meal log"} / ${existing ? "Edit" : "New"}`}
       dirty={dirty}
       onClose={closeBack}
-      footer={
-        <>
-          <GlassDialogClose>Cancel</GlassDialogClose>
-          <GlassButton
-            material="tinted"
-            className="bg-[#0088ff] text-white"
-            onClick={() => void save()}
-          >
-            Save
-          </GlassButton>
-        </>
-      }
+      onSave={() => void save()}
     >
       <datalist id={datalistId}>
         {recipeNames.map((n) => (
@@ -481,10 +428,15 @@ function MealDayEditorForm({
         ))}
       </datalist>
 
+      <h1 className="text-[28px] leading-tight font-extrabold tracking-tight">
+        {existing ? existing.date : isPlan ? "New planned day" : "New logged day"}
+      </h1>
+
       <Rows>
-        <Row label="Date">
+        <Row label="Date" error={dateError}>
           <input
             aria-label="Date"
+            aria-invalid={dateError ? true : undefined}
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
@@ -493,18 +445,21 @@ function MealDayEditorForm({
         </Row>
       </Rows>
 
-      <BlockTitle hint="slot · recipe · servings · note">Meals</BlockTitle>
+      <BlockTitle>Meals</BlockTitle>
       <div className="flex flex-col gap-2">
         {meals.map((m, idx) => (
-          <div key={m.id} className="flex flex-col gap-1.5 rounded-2xl bg-current/5 p-2.5">
+          <div
+            key={m.id}
+            className="flex flex-col gap-1.5 rounded-2xl bg-white p-2.5 shadow-sm dark:bg-neutral-900"
+          >
             <div className="flex flex-wrap items-center gap-1.5">
-              <Select
+              <GlassSelect
                 label="Meal slot"
                 value={m.slot}
-                onChange={(v) =>
-                  setMeals((list) => list.map((x) => (x.id === m.id ? { ...x, slot: v } : x)))
+                onValueChange={(v) =>
+                  setMeals((list) => list.map((x) => (x.id === m.id ? { ...x, slot: v ?? "" } : x)))
                 }
-                options={slotOptions}
+                options={SLOT_OPTIONS}
                 className="w-32"
               />
               <input
@@ -523,9 +478,8 @@ function MealDayEditorForm({
             <div className="flex flex-wrap items-center gap-1.5">
               <input
                 aria-label="Servings"
-                type="number"
-                step="any"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 placeholder="Servings"
                 value={m.servings}
                 onChange={(e) =>
@@ -533,7 +487,7 @@ function MealDayEditorForm({
                     list.map((x) => (x.id === m.id ? { ...x, servings: e.target.value } : x)),
                   )
                 }
-                className={`${fieldClass} w-28 tabular-nums`}
+                className={`${fieldClass} w-28 text-right tabular-nums`}
               />
               <input
                 aria-label="Note"
@@ -551,7 +505,7 @@ function MealDayEditorForm({
                 aria-label="Move up"
                 disabled={idx === 0}
                 onClick={() => setMeals((list) => moveRow(list, idx, -1))}
-                className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
               >
                 ↑
               </button>
@@ -560,7 +514,7 @@ function MealDayEditorForm({
                 aria-label="Move down"
                 disabled={idx === meals.length - 1}
                 onClick={() => setMeals((list) => moveRow(list, idx, 1))}
-                className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
               >
                 ↓
               </button>
@@ -568,9 +522,9 @@ function MealDayEditorForm({
                 type="button"
                 aria-label="Remove meal"
                 onClick={() => setMeals((list) => list.filter((x) => x.id !== m.id))}
-                className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm text-red-600 dark:text-red-400"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-red-600 dark:text-red-400 [&_svg]:size-4"
               >
-                ✕
+                <CloseIcon />
               </button>
             </div>
           </div>
@@ -584,14 +538,12 @@ function MealDayEditorForm({
             ]);
             setNextRowId((n) => n + 1);
           }}
-          className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium"
+          className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
         >
           + Add meal
         </button>
       </div>
-
-      {existing && <DangerButton onClick={() => void handleDelete()}>Delete day</DangerButton>}
-    </Sheet>
+    </EditorPage>
   );
 }
 

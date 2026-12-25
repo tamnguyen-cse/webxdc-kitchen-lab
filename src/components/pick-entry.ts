@@ -1,6 +1,6 @@
-import { choose } from "@/components/ask";
 import { type AppState, matchesByName, stdPrice } from "@/lib/model";
 import { eur, unitBase } from "@/lib/units";
+import { choose } from "@/ui";
 
 /** A link a typed name already had when its editor opened. */
 export type NameRef = { id: string; name: string };
@@ -33,11 +33,11 @@ function namePicker<T extends Entry>(items: readonly T[], describe: (item: T) =>
     const lines = matches.map(
       (x, i) => `${i + 1}. ${[...describe(x), `added ${x.created}`].filter(Boolean).join(" · ")}`,
     );
-    const picked = await choose(
-      `Which “${text}”?`,
-      `More than one entry has this name.\n\n${lines.join("\n")}`,
-      matches.map((x, i) => ({ value: x.id, label: `Use ${i + 1}` })),
-    );
+    const picked = await choose({
+      title: `Which “${text}”?`,
+      message: `More than one entry has this name.\n\n${lines.join("\n")}`,
+      answers: matches.map((x, i) => ({ value: x.id, label: `Use ${i + 1}` })),
+    });
     if (!picked) throw new PickCancelled();
     answers.set(key, picked);
     return picked;

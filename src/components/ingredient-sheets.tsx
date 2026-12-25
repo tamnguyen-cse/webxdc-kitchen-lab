@@ -1,21 +1,6 @@
 import { useMemo, useState } from "react";
 
-import { confirmArchive, confirmDeleteOrArchive, tell } from "@/components/ask";
-import { RecordPage } from "@/components/record-page";
-import { Sheet } from "@/components/sheet";
-import {
-  Banner,
-  BlockTitle,
-  DangerButton,
-  Hint,
-  Panel,
-  Pill,
-  Row,
-  Rows,
-  Select,
-  fieldClass,
-  keyedItems,
-} from "@/components/ui";
+import { Banner, Hint, Panel, Pill, fieldClass, keyedItems, parseDecimal } from "@/components/ui";
 import {
   type Ingredient,
   type MicroEntry,
@@ -34,7 +19,6 @@ import {
   ING_UNITS,
   MICRO_UNITS,
   MICRO_UNIT_FULL,
-  UNIT_FULL,
   eur,
   fmtNum,
   stdPriceUnitLabel,
@@ -42,7 +26,20 @@ import {
   today,
   unitBase,
 } from "@/lib/units";
-import { GlassButton, GlassDialogClose, TINTED } from "@/ui";
+import {
+  BlockTitle,
+  ChoicePopover,
+  CloseIcon,
+  confirmDelete,
+  EditorPage,
+  GlassSelect,
+  GlassTabs,
+  RecordPage,
+  Row,
+  Rows,
+  TAB_HIGHLIGHT,
+  TitleField,
+} from "@/ui";
 
 /**
  * Ask to archive or delete an ingredient and apply the choice. Delete only marks it, so recipes
@@ -53,19 +50,21 @@ export async function runDeleteIngredient(
   ing: Ingredient,
   onDone?: () => void,
 ): Promise<void> {
-  const pick = await confirmDeleteOrArchive(ing.name || "Untitled", {
-    archived: Boolean(ing.archived),
-    linked: true,
+  const picked = await confirmDelete({
+    name: ing.name || "Untitled",
+    canArchive: !ing.archived,
     uses: usesOf(ctx.data, "ingredients", ing.id),
+    detail:
+      "Recipes and meals that already use it keep its name, cost and nutrition, but a deleted entry can’t be restored.",
   });
-  if (pick === "archive") {
+  if (picked === "archive") {
     ctx.change((draft) => {
       const target = draft.ingredients.find((x) => x.id === ing.id);
       if (target) target.archived = today();
     });
     onDone?.();
     ctx.notify("Ingredient archived");
-  } else if (pick === "delete") {
+  } else if (picked === "delete") {
     ctx.change((draft) => {
       const target = draft.ingredients.find((x) => x.id === ing.id);
       if (target) target.deleted = today();
@@ -91,7 +90,7 @@ function UsedInSection({ ing, ctx }: { ing: Ingredient; ctx: AppCtx }) {
 
   return (
     <>
-      <BlockTitle hint={String(uses.length)}>Used in recipes</BlockTitle>
+      <BlockTitle>Used in recipes ({uses.length})</BlockTitle>
       {uses.length === 0 ? (
         <Panel>
           <Hint>Not used in any recipe yet.</Hint>
@@ -123,45 +122,17 @@ function UsedInSection({ ing, ctx }: { ing: Ingredient; ctx: AppCtx }) {
 }
 
 export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
-  const id =
-    nav?.kind === "ingredient"
-      ? nav.id
-      : nav?.kind === "ingredient-edit" && nav.fromView
-        ? nav.id
-        : null;
+  const id = nav?.kind === "ingredient" ? nav.id : null;
   const ing = id ? ctx.data.ingredients.find((x) => x.id === id && !x.deleted) : undefined;
-  const open = Boolean(id && ing);
 
-  const duplicate = () => {
-    if (!ing) return;
-    const copy: Ingredient = {
-      ...structuredClone(ing),
-      id: nextId("ingredients"),
-      name: `${ing.name || ""} (copy)`.trim(),
-      created: today(),
-      updated: today(),
-    };
-    delete copy.archived;
-    ctx.change((draft) => {
-      draft.ingredients.push(copy);
-    });
-    ctx.go({ kind: "ingredient-edit", id: copy.id, fromView: true });
-    ctx.notify("Ingredient duplicated");
-  };
+  if (!ing) return null;
 
-  const handleArchive = async () => {
-    if (!ing) return;
-    if (!(await confirmArchive(ing.name || "Untitled"))) return;
-    ctx.change((draft) => {
-      const target = draft.ingredients.find((x) => x.id === ing.id);
-      if (target) target.archived = today();
-    });
-    ctx.go(null);
-    ctx.notify("Ingredient archived");
-  };
+  const sp = stdPrice(ing);
+  const rawSp = parseDecimal(String(ing.std_price ?? "")) ?? 0;
+  const hasNutr = hasNutrition(ing.nutrition);
+  const arch = Boolean(ing.archived);
 
   const handleRestore = () => {
-    if (!ing) return;
     ctx.change((draft) => {
       const target = draft.ingredients.find((x) => x.id === ing.id);
       if (target) delete target.archived;
@@ -169,49 +140,24 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     ctx.notify("Ingredient restored");
   };
 
-  const handleDelete = () => (ing ? runDeleteIngredient(ctx, ing, () => ctx.go(null)) : undefined);
-
-  if (!ing) return null;
-
-  const sp = stdPrice(ing);
-  const rawSp = parseFloat(String(ing.std_price ?? ""));
-  const hasNutr = hasNutrition(ing.nutrition);
-  const arch = Boolean(ing.archived);
-
   return (
     <RecordPage
-      open={open}
       crumb={arch ? "Ingredients / Archive" : "Ingredients"}
       title={ing.name || "Untitled"}
       onClose={() => ctx.go(null)}
-      main={
-        arch ? (
-          <GlassButton
-            material="tinted"
-            className="bg-[#0088ff] text-white"
-            onClick={handleRestore}
-          >
-            Restore
-          </GlassButton>
-        ) : (
-          <GlassButton
-            material="tinted"
-            className={TINTED}
-            onClick={() => ctx.go({ kind: "ingredient-edit", id: ing.id, fromView: true })}
-          >
-            Edit
-          </GlassButton>
-        )
-      }
-      more={
-        arch
-          ? [{ label: "Delete", destructive: true, run: () => void handleDelete() }]
-          : [
-              { label: "Duplicate", run: duplicate },
-              { label: "Archive", run: () => void handleArchive() },
-              { label: "Delete", destructive: true, run: () => void handleDelete() },
-            ]
-      }
+      onDelete={() => void runDeleteIngredient(ctx, ing, () => ctx.go(null))}
+      {...(arch
+        ? { onRestore: handleRestore }
+        : {
+            onEdit: () => ctx.go({ kind: "ingredient-edit", id: ing.id, fromView: true }),
+            onDuplicate: () =>
+              ctx.go({
+                kind: "ingredient-edit",
+                id: null,
+                fromView: true,
+                copyOf: ing.id,
+              }),
+          })}
     >
       {arch && (
         <Banner>
@@ -228,11 +174,9 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
         <Row label="Category">
           {ing.category ? (
             <Pill text={ing.category} colour={optColor(ctx.data, "categories", ing.category)} />
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
+          ) : null}
         </Row>
-        <Row label="Unit">{ing.unit || <span className="text-neutral-400">Empty</span>}</Row>
+        <Row label="Unit">{ing.unit}</Row>
         <Row label="Standard price">
           {sp != null ? (
             <span className="font-medium tabular-nums">
@@ -242,9 +186,7 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
             <span>
               {eur(rawSp)} <span className="text-xs text-neutral-500">(select l, kg or pcs)</span>
             </span>
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
+          ) : null}
         </Row>
         <Row label="Nutrition">
           {hasNutr ? (
@@ -252,33 +194,20 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
               {fmtMacros(ing.nutrition)} · ≈ {Math.round(kcalOf(ing.nutrition))} kcal{" "}
               <span className="text-xs text-neutral-500">{nutrBasisLabel(ing.unit)}</span>
             </span>
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
+          ) : null}
         </Row>
         <Row label="Tags">
-          {ing.tags.length > 0 ? (
-            ing.tags.map((t) => <Pill key={t} text={t} colour={hashColor(t)} />)
-          ) : (
-            <span className="text-neutral-400">Empty</span>
-          )}
+          {ing.tags.length > 0
+            ? ing.tags.map((t) => <Pill key={t} text={t} colour={hashColor(t)} />)
+            : null}
         </Row>
         <Row label="Created">{ing.created || "—"}</Row>
         <Row label="Updated">{ing.updated || ing.created || "—"}</Row>
       </Rows>
 
-      {ing.notes && (
-        <>
-          <BlockTitle>Description</BlockTitle>
-          <Panel>
-            <p className="text-sm whitespace-pre-line">{ing.notes}</p>
-          </Panel>
-        </>
-      )}
-
       {hasNutr && (
         <>
-          <BlockTitle hint={nutrBasisLabel(ing.unit)}>Nutrition</BlockTitle>
+          <BlockTitle>Nutrition · {nutrBasisLabel(ing.unit)}</BlockTitle>
           <Rows>
             {toNum(ing.nutrition.protein) > 0 && (
               <Row label="Protein">{fmtNum(ing.nutrition.protein)} g</Row>
@@ -304,6 +233,13 @@ export function IngredientViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
       )}
 
       <UsedInSection ing={ing} ctx={ctx} />
+
+      {ing.notes && (
+        <>
+          <BlockTitle>Notes</BlockTitle>
+          <p className="px-1 text-[15px] whitespace-pre-line">{ing.notes}</p>
+        </>
+      )}
     </RecordPage>
   );
 }
@@ -321,9 +257,9 @@ type IngDraft = {
   tagsText: string;
 };
 
-function makeIngDraft(ing: Ingredient | undefined, defaultCat: string): IngDraft {
+function makeIngDraft(ing: Ingredient | undefined, defaultCat: string, isCopy: boolean): IngDraft {
   return {
-    name: ing?.name ?? "",
+    name: ing ? `${ing.name}${isCopy ? " (copy)" : ""}` : "",
     category: ing?.category || defaultCat,
     unit: ing?.unit ?? "",
     std_price: ing && ing.std_price !== "" ? String(ing.std_price) : "",
@@ -342,10 +278,8 @@ function makeIngDraft(ing: Ingredient | undefined, defaultCat: string): IngDraft
 }
 
 function parseOptionalNumber(raw: string, decimals: number): number | "" {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  const n = parseFloat(trimmed);
-  if (!Number.isFinite(n) || n < 0) return "";
+  const n = parseDecimal(raw);
+  if (n === null || n < 0) return "";
   const scale = 10 ** decimals;
   return Math.round(n * scale) / scale;
 }
@@ -359,53 +293,67 @@ function moveItem<T>(list: readonly T[], index: number, delta: number): T[] {
   return copy;
 }
 
+const ING_UNIT_OPTIONS = [
+  { value: "", label: "None" },
+  ...ING_UNITS.map((u) => ({ value: u, label: u })),
+];
+
 function IngredientEditorForm({
   ctx,
   existing,
+  source,
   fromView,
   onDone,
 }: {
   ctx: AppCtx;
   existing: Ingredient | undefined;
+  source: Ingredient | undefined;
   fromView: boolean;
   onDone: (nextNav: Nav) => void;
 }) {
   const cats = useMemo(() => optNames(ctx.data, "categories"), [ctx.data]);
   const defaultCat = cats.includes("Other") ? "Other" : (cats[0] ?? "Other");
-  const initial = useMemo(() => makeIngDraft(existing, defaultCat), [existing, defaultCat]);
-  const [draft, setDraft] = useState<IngDraft>(initial);
-  const [nextMicroId, setNextMicroId] = useState(initial.micro.length + 1);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
-
-  const catOptions = useMemo(() => {
-    const names =
-      draft.category && !cats.includes(draft.category) ? [draft.category, ...cats] : cats;
-    return names.map((c) => ({ value: c, label: c }));
-  }, [cats, draft.category]);
-
-  const unitOptions = useMemo(
-    () => [
-      { value: "", label: "— no unit —" },
-      ...ING_UNITS.map((u) => ({ value: u, label: `${u} (${UNIT_FULL[u]})` })),
-    ],
-    [],
+  const initial = useMemo(
+    () => makeIngDraft(existing ?? source, defaultCat, Boolean(source)),
+    [existing, source, defaultCat],
   );
+  const [draft, setDraft] = useState<IngDraft>(initial);
+  const [tried, setTried] = useState(false);
+  const [nextMicroId, setNextMicroId] = useState(initial.micro.length + 1);
+  const dirty = Boolean(source) || JSON.stringify(draft) !== JSON.stringify(initial);
+
+  const catNames = useMemo(
+    () => (draft.category && !cats.includes(draft.category) ? [draft.category, ...cats] : cats),
+    [cats, draft.category],
+  );
+  const catChoices = useMemo(
+    () =>
+      catNames.map((c) => ({ value: c, label: c, colour: optColor(ctx.data, "categories", c) })),
+    [catNames, ctx.data],
+  );
+  const catSelectOptions = useMemo(() => catNames.map((c) => ({ value: c, label: c })), [catNames]);
+
+  const errors: { name?: string; std_price?: string } = {};
+  if (tried) {
+    if (!draft.name.trim()) errors.name = "Enter a name.";
+    if (draft.std_price.trim()) {
+      const p = parseDecimal(draft.std_price);
+      if (p === null || p < 0) errors.std_price = "Enter a valid number.";
+    }
+  }
 
   const closeBack = () => {
-    onDone(fromView && existing ? { kind: "ingredient", id: existing.id } : null);
+    const back = existing ?? source;
+    onDone(fromView && back ? { kind: "ingredient", id: back.id } : null);
   };
 
   const save = () => {
+    setTried(true);
     const name = draft.name.trim();
-    if (!name) {
-      void tell("Name is required.");
-      return;
-    }
-    const rawPrice = parseFloat(draft.std_price);
-    const std_price =
-      draft.std_price.trim() === "" || !Number.isFinite(rawPrice) || rawPrice <= 0
-        ? ""
-        : Math.round(rawPrice * 100) / 100;
+    const rawPrice = parseDecimal(draft.std_price);
+    if (!name || (draft.std_price.trim() && (rawPrice === null || rawPrice < 0))) return;
+
+    const std_price = rawPrice === null || rawPrice <= 0 ? "" : Math.round(rawPrice * 100) / 100;
     const micro: MicroEntry[] = draft.micro
       .map((m) => ({
         name: m.name.trim(),
@@ -446,60 +394,59 @@ function IngredientEditorForm({
       }
     });
     ctx.notify(existing ? "Ingredient saved" : "Ingredient added");
-    onDone(fromView ? { kind: "ingredient", id: record.id } : null);
-  };
-
-  const handleDelete = async () => {
-    if (existing) await runDeleteIngredient(ctx, existing, () => onDone(null));
+    onDone(existing && fromView ? { kind: "ingredient", id: record.id } : null);
   };
 
   return (
-    <Sheet
-      open
-      title={existing ? "Edit ingredient" : "New ingredient"}
+    <EditorPage
+      crumb={`Ingredients / ${existing ? "Edit" : "New"}`}
       dirty={dirty}
       onClose={closeBack}
-      footer={
-        <>
-          <GlassDialogClose>Cancel</GlassDialogClose>
-          <GlassButton material="tinted" className="bg-[#0088ff] text-white" onClick={save}>
-            Save
-          </GlassButton>
-        </>
-      }
+      onSave={save}
     >
+      <TitleField
+        value={draft.name}
+        placeholder="New ingredient"
+        error={errors.name}
+        onChange={(name) => setDraft((d) => ({ ...d, name }))}
+      />
+
       <Rows>
-        <Row label="Name">
-          <input
-            aria-label="Ingredient name"
-            placeholder="e.g. Chicken breast"
-            value={draft.name}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-            className={`${fieldClass} w-full max-w-[14rem]`}
-          />
-        </Row>
         <Row label="Category">
-          <Select
-            label="Category"
-            value={draft.category}
-            onChange={(v) => setDraft((d) => ({ ...d, category: v }))}
-            options={catOptions}
-          />
+          {catChoices.length <= 10 ? (
+            <ChoicePopover
+              title="Category"
+              value={draft.category}
+              options={catChoices}
+              onChange={(category) => setDraft((d) => ({ ...d, category }))}
+            />
+          ) : (
+            <GlassSelect
+              label="Category"
+              search="Search categories"
+              value={draft.category}
+              onValueChange={(v) => setDraft((d) => ({ ...d, category: v ?? "" }))}
+              options={catSelectOptions}
+              className="w-44"
+            />
+          )}
         </Row>
         <Row label="Unit">
-          <Select
-            label="Base unit"
+          <GlassTabs
+            aria-label="Base unit"
+            size="sm"
+            highlightClassName={TAB_HIGHLIGHT}
             value={draft.unit}
-            onChange={(v) => setDraft((d) => ({ ...d, unit: v }))}
-            options={unitOptions}
+            onValueChange={(unit) => setDraft((d) => ({ ...d, unit }))}
+            options={ING_UNIT_OPTIONS}
           />
         </Row>
-        <Row label="Standard price">
+        <Row label="Standard price" error={errors.std_price}>
           <input
             aria-label="Standard price"
-            type="number"
-            step="0.01"
-            min="0"
+            aria-invalid={errors.std_price ? true : undefined}
+            type="text"
+            inputMode="decimal"
             placeholder="7.00"
             value={draft.std_price}
             onChange={(e) => setDraft((d) => ({ ...d, std_price: e.target.value }))}
@@ -518,47 +465,47 @@ function IngredientEditorForm({
         </Row>
       </Rows>
 
-      <BlockTitle hint={nutrBasisLabel(draft.unit)}>Nutrition</BlockTitle>
+      <BlockTitle>Nutrition · {nutrBasisLabel(draft.unit)}</BlockTitle>
       <Rows>
-        <Row label="Protein (g)">
+        <Row label="Protein">
           <input
             aria-label="Protein in grams"
-            type="number"
-            step="any"
-            min="0"
+            type="text"
+            inputMode="decimal"
             placeholder="0"
             value={draft.protein}
             onChange={(e) => setDraft((d) => ({ ...d, protein: e.target.value }))}
             className={`${fieldClass} w-28 text-right tabular-nums`}
           />
+          <span className="text-xs text-neutral-500">g</span>
         </Row>
-        <Row label="Carbs (g)">
+        <Row label="Carbs">
           <input
             aria-label="Carbs in grams"
-            type="number"
-            step="any"
-            min="0"
+            type="text"
+            inputMode="decimal"
             placeholder="0"
             value={draft.carb}
             onChange={(e) => setDraft((d) => ({ ...d, carb: e.target.value }))}
             className={`${fieldClass} w-28 text-right tabular-nums`}
           />
+          <span className="text-xs text-neutral-500">g</span>
         </Row>
-        <Row label="Fat (g)">
+        <Row label="Fat">
           <input
             aria-label="Fat in grams"
-            type="number"
-            step="any"
-            min="0"
+            type="text"
+            inputMode="decimal"
             placeholder="0"
             value={draft.fat}
             onChange={(e) => setDraft((d) => ({ ...d, fat: e.target.value }))}
             className={`${fieldClass} w-28 text-right tabular-nums`}
           />
+          <span className="text-xs text-neutral-500">g</span>
         </Row>
       </Rows>
 
-      <BlockTitle hint="optional">Micronutrients</BlockTitle>
+      <BlockTitle>Micronutrients</BlockTitle>
       <div className="flex flex-col gap-2">
         {draft.micro.map((m, idx) => {
           const microUnitOptions = [
@@ -571,7 +518,7 @@ function IngredientEditorForm({
           return (
             <div
               key={m.id}
-              className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-current/5 p-2"
+              className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-white p-2 shadow-sm dark:bg-neutral-900"
             >
               <input
                 aria-label="Micronutrient name"
@@ -587,9 +534,8 @@ function IngredientEditorForm({
               />
               <input
                 aria-label="Micronutrient amount"
-                type="number"
-                step="any"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 placeholder="Amt"
                 value={m.amount}
                 onChange={(e) =>
@@ -602,13 +548,13 @@ function IngredientEditorForm({
                 }
                 className={`${fieldClass} w-20 text-right tabular-nums`}
               />
-              <Select
+              <GlassSelect
                 label="Micronutrient unit"
                 value={m.unit}
-                onChange={(v) =>
+                onValueChange={(v) =>
                   setDraft((d) => ({
                     ...d,
-                    micro: d.micro.map((x) => (x.id === m.id ? { ...x, unit: v } : x)),
+                    micro: d.micro.map((x) => (x.id === m.id ? { ...x, unit: v ?? "" } : x)),
                   }))
                 }
                 options={microUnitOptions}
@@ -619,7 +565,7 @@ function IngredientEditorForm({
                 aria-label="Move up"
                 disabled={idx === 0}
                 onClick={() => setDraft((d) => ({ ...d, micro: moveItem(d.micro, idx, -1) }))}
-                className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
               >
                 ↑
               </button>
@@ -628,7 +574,7 @@ function IngredientEditorForm({
                 aria-label="Move down"
                 disabled={idx === draft.micro.length - 1}
                 onClick={() => setDraft((d) => ({ ...d, micro: moveItem(d.micro, idx, 1) }))}
-                className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
               >
                 ↓
               </button>
@@ -638,9 +584,9 @@ function IngredientEditorForm({
                 onClick={() =>
                   setDraft((d) => ({ ...d, micro: d.micro.filter((x) => x.id !== m.id) }))
                 }
-                className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm text-red-600 dark:text-red-400"
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-red-600 dark:text-red-400 [&_svg]:size-4"
               >
-                ✕
+                <CloseIcon />
               </button>
             </div>
           );
@@ -654,26 +600,22 @@ function IngredientEditorForm({
             }));
             setNextMicroId((n) => n + 1);
           }}
-          className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium"
+          className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
         >
           + Add micronutrient
         </button>
       </div>
 
-      <BlockTitle>Description</BlockTitle>
+      <BlockTitle>Notes</BlockTitle>
       <textarea
-        aria-label="Description"
+        aria-label="Notes"
         rows={3}
-        placeholder="Research findings, brand notes…"
+        placeholder="Add notes…"
         value={draft.notes}
         onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
-        className={`${fieldClass} h-auto min-h-24 w-full py-2.5`}
+        className="w-full rounded-2xl bg-white p-4 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[#3291FF] dark:bg-neutral-900"
       />
-
-      {existing && (
-        <DangerButton onClick={() => void handleDelete()}>Delete ingredient</DangerButton>
-      )}
-    </Sheet>
+    </EditorPage>
   );
 }
 
@@ -681,11 +623,13 @@ export function IngredientEditSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const { open, value } = useLatest(nav, (n) => (n?.kind === "ingredient-edit" ? n : null));
   if (!open || !value) return null;
   const existing = value.id ? ctx.data.ingredients.find((x) => x.id === value.id) : undefined;
+  const source = value.copyOf ? ctx.data.ingredients.find((x) => x.id === value.copyOf) : undefined;
   return (
     <IngredientEditorForm
-      key={`${value.id ?? "new"}-${value.fromView ? "v" : "l"}`}
+      key={`${value.id ?? "new"}-${value.copyOf ?? ""}-${value.fromView ? "v" : "l"}`}
       ctx={ctx}
       existing={existing}
+      source={source}
       fromView={value.fromView}
       onDone={(nextNav) => ctx.go(nextNav)}
     />

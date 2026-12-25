@@ -1,23 +1,8 @@
 import { useMemo, useState } from "react";
 
-import { confirmArchive, confirmDeleteOrArchive, tell } from "@/components/ask";
 import { type NameRef, PickCancelled, ingredientPicker } from "@/components/pick-entry";
 import { ImageViewerSheet, QuickIngredientSheet } from "@/components/recipe-extras";
-import { RecordPage } from "@/components/record-page";
-import { Sheet } from "@/components/sheet";
-import {
-  Banner,
-  BlockTitle,
-  DangerButton,
-  Hint,
-  Panel,
-  Pill,
-  Row,
-  Rows,
-  Select,
-  fieldClass,
-  keyedItems,
-} from "@/components/ui";
+import { Banner, Hint, Panel, Pill, fieldClass, keyedItems, parseDecimal } from "@/components/ui";
 import {
   type AppState,
   EXP_STATUSES,
@@ -40,7 +25,22 @@ import {
 import { type AppCtx, type Nav, useLatest } from "@/lib/nav";
 import { fmtNutrLine, recipeNutrition } from "@/lib/nutrition";
 import { UNITS, UNIT_FULL, eur, fmtNum, today } from "@/lib/units";
-import { GlassButton, GlassDialogClose, GlassTabs, TAB_HIGHLIGHT, TINTED } from "@/ui";
+import {
+  BlockTitle,
+  ChoicePopover,
+  CloseIcon,
+  confirmDelete,
+  EditorPage,
+  GlassButton,
+  GlassSelect,
+  GlassTabs,
+  RecordPage,
+  Row,
+  Rows,
+  TAB_HIGHLIGHT,
+  TINTED,
+  TitleField,
+} from "@/ui";
 
 /**
  * Ask to archive or delete a recipe and apply the choice. Delete only marks it, so meals that
@@ -51,19 +51,21 @@ export async function runDeleteRecipe(
   rec: Recipe,
   onDone?: () => void,
 ): Promise<void> {
-  const pick = await confirmDeleteOrArchive(rec.name || "Untitled", {
-    archived: Boolean(rec.archived),
-    linked: true,
+  const picked = await confirmDelete({
+    name: rec.name || "Untitled",
+    canArchive: !rec.archived,
     uses: usesOf(ctx.data, "recipes", rec.id),
+    detail:
+      "Meals that already use it keep its name and nutrition, but a deleted entry can’t be restored.",
   });
-  if (pick === "archive") {
+  if (picked === "archive") {
     ctx.change((draft) => {
       const target = draft.recipes.find((x) => x.id === rec.id);
       if (target) target.archived = today();
     });
     onDone?.();
     ctx.notify("Recipe archived");
-  } else if (pick === "delete") {
+  } else if (picked === "delete") {
     ctx.change((draft) => {
       const target = draft.recipes.find((x) => x.id === rec.id);
       if (target) target.deleted = today();
@@ -87,7 +89,7 @@ function parseHttpHost(url: string): string | null {
 
 function ReferenceLink({ url }: { url: string }) {
   const trimmed = url.trim();
-  if (!trimmed) return <span className="text-neutral-400">Empty</span>;
+  if (!trimmed) return null;
   const host = parseHttpHost(trimmed);
   if (host) {
     return (
@@ -105,19 +107,24 @@ function ReferenceLink({ url }: { url: string }) {
   return <span className="break-all">{trimmed}</span>;
 }
 
+const EXP_STATUS_CHOICES = EXP_STATUSES.map((s) => ({
+  value: s,
+  label: s,
+  colour: STATUS_COLORS[s] ?? "gray",
+}));
+
+const UNIT_OPTIONS = [
+  { value: "", label: "— unit —" },
+  ...UNITS.map((u) => ({ value: u, label: `${u} (${UNIT_FULL[u]})` })),
+];
+
 export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const [nutrScope, setNutrScope] = useState<"serving" | "whole">("serving");
   const [viewImg, setViewImg] = useState<string | null>(null);
 
   const id =
-    nav?.kind === "recipe" ||
-    nav?.kind === "scale" ||
-    nav?.kind === "new-exp" ||
-    (nav?.kind === "recipe-edit" && nav.fromView)
-      ? nav.id
-      : null;
+    nav?.kind === "recipe" || nav?.kind === "scale" || nav?.kind === "new-exp" ? nav.id : null;
   const rec = id ? ctx.data.recipes.find((x) => x.id === id && !x.deleted) : undefined;
-  const open = Boolean(id && rec);
 
   if (!rec) return null;
 
@@ -141,36 +148,6 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     ctx.notify(rec.favorite ? "Removed from favorites" : "Added to favorites");
   };
 
-  const duplicate = () => {
-    const copy: Recipe = {
-      ...structuredClone(rec),
-      id: nextId("recipes"),
-      name: `${rec.name || ""} (copy)`.trim(),
-      created: today(),
-      updated: today(),
-    };
-    delete copy.favorite;
-    delete copy.archived;
-    ctx.change((draft) => {
-      draft.recipes.push(copy);
-      for (const e of experiments) {
-        draft.experiments.push({ ...e, id: nextId("experiments"), recipe_id: copy.id });
-      }
-    });
-    ctx.go({ kind: "recipe-edit", id: copy.id, fromView: true });
-    ctx.notify("Recipe duplicated");
-  };
-
-  const handleArchive = async () => {
-    if (!(await confirmArchive(rec.name || "Untitled"))) return;
-    ctx.change((draft) => {
-      const target = draft.recipes.find((x) => x.id === rec.id);
-      if (target) target.archived = today();
-    });
-    ctx.go(null);
-    ctx.notify("Recipe archived");
-  };
-
   const handleRestore = () => {
     ctx.change((draft) => {
       const target = draft.recipes.find((x) => x.id === rec.id);
@@ -179,49 +156,28 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
     ctx.notify("Recipe restored");
   };
 
-  const handleDelete = () => runDeleteRecipe(ctx, rec, () => ctx.go(null));
-
-  const more = arch
-    ? [{ label: "Delete", destructive: true, run: () => void handleDelete() }]
-    : [
-        { label: "Scale", run: () => ctx.go({ kind: "scale", id: rec.id }) },
-        { label: "Add experiment", run: () => ctx.go({ kind: "new-exp", id: rec.id }) },
-        {
-          label: rec.favorite ? "Remove from favorites" : "Add to favorites",
-          run: toggleFav,
-        },
-        { label: "Duplicate", run: duplicate },
-        { label: "Archive", run: () => void handleArchive() },
-        { label: "Delete", destructive: true, run: () => void handleDelete() },
-      ];
-
   return (
     <>
       <RecordPage
-        open={open}
         crumb={arch ? "Recipes / Archive" : "Recipes"}
         title={rec.name || "Untitled"}
         onClose={() => ctx.go(null)}
-        main={
-          arch ? (
-            <GlassButton
-              material="tinted"
-              className="bg-[#0088ff] text-white"
-              onClick={handleRestore}
-            >
-              Restore
-            </GlassButton>
-          ) : (
-            <GlassButton
-              material="tinted"
-              className={TINTED}
-              onClick={() => ctx.go({ kind: "recipe-edit", id: rec.id, fromView: true })}
-            >
-              Edit
-            </GlassButton>
-          )
-        }
-        more={more}
+        onDelete={() => void runDeleteRecipe(ctx, rec, () => ctx.go(null))}
+        {...(arch
+          ? { onRestore: handleRestore }
+          : {
+              onEdit: () => ctx.go({ kind: "recipe-edit", id: rec.id, fromView: true }),
+              onDuplicate: () =>
+                ctx.go({ kind: "recipe-edit", id: null, fromView: true, copyOf: rec.id }),
+              actions: [
+                { label: "Scale", run: () => ctx.go({ kind: "scale", id: rec.id }) },
+                { label: "Add experiment", run: () => ctx.go({ kind: "new-exp", id: rec.id }) },
+                {
+                  label: rec.favorite ? "Remove from favorites" : "Add to favorites",
+                  run: toggleFav,
+                },
+              ],
+            })}
       >
         {arch && (
           <Banner>
@@ -238,13 +194,9 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
           <Row label="Cuisine">
             {rec.cuisine ? (
               <Pill text={rec.cuisine} colour={optColor(ctx.data, "cuisines", rec.cuisine)} />
-            ) : (
-              <span className="text-neutral-400">Empty</span>
-            )}
+            ) : null}
           </Row>
-          <Row label="Servings">
-            {rec.servings || <span className="text-neutral-400">Empty</span>}
-          </Row>
+          <Row label="Servings">{rec.servings || null}</Row>
           <Row label="Prep">{rec.time.prep_min} min</Row>
           <Row label="Cook">{rec.time.cook_min} min</Row>
           <Row label="Total price">
@@ -269,31 +221,28 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
                   </span>
                 )}
               </span>
-            ) : (
-              <span className="text-neutral-400">Empty</span>
-            )}
+            ) : null}
           </Row>
           <Row label="Reference">
             <ReferenceLink url={rec.reference} />
           </Row>
           <Row label="Tags">
-            {rec.tags.length > 0 ? (
-              rec.tags.map((t) => <Pill key={t} text={t} colour={hashColor(t)} />)
-            ) : (
-              <span className="text-neutral-400">Empty</span>
-            )}
+            {rec.tags.length > 0
+              ? rec.tags.map((t) => <Pill key={t} text={t} colour={hashColor(t)} />)
+              : null}
           </Row>
           <Row label="Created">{rec.created || "—"}</Row>
           <Row label="Updated">{rec.updated || rec.created || "—"}</Row>
         </Rows>
 
-        {rec.notes && (
-          <>
-            <BlockTitle>Description</BlockTitle>
-            <Panel>
-              <p className="text-sm whitespace-pre-line">{rec.notes}</p>
-            </Panel>
-          </>
+        {!arch && (
+          <GlassButton
+            material="tinted"
+            className={`w-full ${TINTED}`}
+            onClick={() => ctx.go({ kind: "scale", id: rec.id })}
+          >
+            Scale recipe
+          </GlassButton>
         )}
 
         <BlockTitle>Ingredients</BlockTitle>
@@ -337,7 +286,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
         {nn.known && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <h3 className="text-xs font-semibold tracking-wide uppercase opacity-60">
+              <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">
                 Nutrition
               </h3>
               {hasMultiServ ? (
@@ -353,7 +302,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
                   ]}
                 />
               ) : (
-                <span className="text-xs opacity-60">whole recipe</span>
+                <span className="text-xs text-neutral-500">whole recipe</span>
               )}
             </div>
             <Rows>
@@ -423,6 +372,13 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
             </div>
           </>
         )}
+
+        {rec.notes && (
+          <>
+            <BlockTitle>Notes</BlockTitle>
+            <p className="px-1 text-[15px] whitespace-pre-line">{rec.notes}</p>
+          </>
+        )}
       </RecordPage>
 
       <ImageViewerSheet src={viewImg} onClose={() => setViewImg(null)} />
@@ -430,7 +386,7 @@ export function RecipeViewPage({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   );
 }
 
-/* ---------- Recipe editor sheet ---------- */
+/* ---------- Recipe editor page ---------- */
 
 type IngRowDraft = {
   id: number;
@@ -481,6 +437,7 @@ function makeRecipeDraft(
   data: AppState,
   rec: Recipe | undefined,
   defaultCuisine: string,
+  isCopy: boolean,
 ): RecipeDraft {
   const groups: GroupDraft[] = [];
   const gidByName = new Map<string, number>();
@@ -493,7 +450,7 @@ function makeRecipeDraft(
     }
   }
   return {
-    name: rec?.name ?? "",
+    name: rec ? `${rec.name}${isCopy ? " (copy)" : ""}` : "",
     cuisine: rec?.cuisine || defaultCuisine,
     servings: String(rec?.servings ?? 2),
     prep_min: String(rec?.time.prep_min ?? 10),
@@ -514,7 +471,7 @@ function makeRecipeDraft(
     steps: (rec?.steps ?? []).map((text, i) => ({ id: i + 1, text })),
     experiments: (rec ? experimentsOf(data, rec.id) : []).map((e, i) => ({
       id: i + 1,
-      expId: e.id,
+      ...(isCopy ? {} : { expId: e.id }),
       date: e.date || today(),
       status: e.status || "New",
       note: e.note,
@@ -553,18 +510,23 @@ function applyExperiments(
 function RecipeEditorForm({
   ctx,
   existing,
+  source,
   fromView,
   onDone,
 }: {
   ctx: AppCtx;
   existing: Recipe | undefined;
+  source: Recipe | undefined;
   fromView: boolean;
   onDone: (nextNav: Nav) => void;
 }) {
   const cuisines = useMemo(() => optNames(ctx.data, "cuisines"), [ctx.data]);
   const defaultCuisine = cuisines.includes("Other") ? "Other" : (cuisines[0] ?? "Other");
-  const [initial] = useState(() => makeRecipeDraft(ctx.data, existing, defaultCuisine));
+  const [initial] = useState(() =>
+    makeRecipeDraft(ctx.data, existing ?? source, defaultCuisine, Boolean(source)),
+  );
   const [draft, setDraft] = useState<RecipeDraft>(initial);
+  const [tried, setTried] = useState(false);
   const [seq, setSeq] = useState(
     Math.max(
       initial.groups.length,
@@ -576,7 +538,7 @@ function RecipeEditorForm({
   const [quickIngOpen, setQuickIngOpen] = useState(false);
   const [viewExpId, setViewExpId] = useState<number | null>(null);
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const dirty = Boolean(source) || JSON.stringify(draft) !== JSON.stringify(initial);
 
   const ingNames = useMemo(
     () =>
@@ -586,18 +548,19 @@ function RecipeEditorForm({
     [ctx.data.ingredients],
   );
 
-  const cuisineOptions = useMemo(() => {
-    const names =
-      draft.cuisine && !cuisines.includes(draft.cuisine) ? [draft.cuisine, ...cuisines] : cuisines;
-    return names.map((c) => ({ value: c, label: c }));
-  }, [cuisines, draft.cuisine]);
-
-  const unitOptions = useMemo(
-    () => [
-      { value: "", label: "— unit —" },
-      ...UNITS.map((u) => ({ value: u, label: `${u} (${UNIT_FULL[u]})` })),
-    ],
-    [],
+  const cuisineNames = useMemo(
+    () =>
+      draft.cuisine && !cuisines.includes(draft.cuisine) ? [draft.cuisine, ...cuisines] : cuisines,
+    [cuisines, draft.cuisine],
+  );
+  const cuisineChoices = useMemo(
+    () =>
+      cuisineNames.map((c) => ({ value: c, label: c, colour: optColor(ctx.data, "cuisines", c) })),
+    [cuisineNames, ctx.data],
+  );
+  const cuisineSelectOptions = useMemo(
+    () => cuisineNames.map((c) => ({ value: c, label: c })),
+    [cuisineNames],
   );
 
   const groupOptions = useMemo(
@@ -614,8 +577,11 @@ function RecipeEditorForm({
     return id;
   };
 
+  const nameError = tried && !draft.name.trim() ? "Enter a name." : undefined;
+
   const closeBack = () => {
-    onDone(fromView && existing ? { kind: "recipe", id: existing.id } : null);
+    const back = existing ?? source;
+    onDone(fromView && back ? { kind: "recipe", id: back.id } : null);
   };
 
   /** The typed rows with each name turned into a link where an ingredient has it. */
@@ -641,11 +607,9 @@ function RecipeEditorForm({
   };
 
   const save = async () => {
+    setTried(true);
     const name = draft.name.trim();
-    if (!name) {
-      void tell("Name is required.");
-      return;
-    }
+    if (!name) return;
     let ingredients: RecipeIngredient[];
     try {
       ingredients = await readRows();
@@ -666,18 +630,18 @@ function RecipeEditorForm({
         ...(e.img ? { img: e.img } : {}),
       }));
 
-    const prep = parseInt(draft.prep_min, 10);
-    const cook = parseInt(draft.cook_min, 10);
-    const serv = parseFloat(draft.servings);
+    const prep = parseDecimal(draft.prep_min);
+    const cook = parseDecimal(draft.cook_min);
+    const serv = parseDecimal(draft.servings);
 
     const record: Recipe = {
       id,
       name,
       cuisine: draft.cuisine.trim(),
-      servings: Number.isFinite(serv) && serv > 0 ? serv : 1,
+      servings: serv !== null && serv > 0 ? serv : 1,
       time: {
-        prep_min: Number.isFinite(prep) && prep >= 0 ? prep : 0,
-        cook_min: Number.isFinite(cook) && cook >= 0 ? cook : 0,
+        prep_min: prep !== null && prep >= 0 ? Math.round(prep) : 0,
+        cook_min: cook !== null && cook >= 0 ? Math.round(cook) : 0,
       },
       reference: draft.reference.trim(),
       notes: draft.notes.trim(),
@@ -703,11 +667,7 @@ function RecipeEditorForm({
       applyExperiments(state, initial.experiments, experiments);
     });
     ctx.notify(existing ? "Recipe saved" : "Recipe added");
-    onDone(fromView ? { kind: "recipe", id: record.id } : null);
-  };
-
-  const handleDelete = async () => {
-    if (existing) await runDeleteRecipe(ctx, existing, () => onDone(null));
+    onDone(existing && fromView ? { kind: "recipe", id: record.id } : null);
   };
 
   const viewedExp =
@@ -715,23 +675,11 @@ function RecipeEditorForm({
 
   return (
     <>
-      <Sheet
-        open
-        title={existing ? "Edit recipe" : "New recipe"}
+      <EditorPage
+        crumb={`Recipes / ${existing ? "Edit" : "New"}`}
         dirty={dirty}
         onClose={closeBack}
-        footer={
-          <>
-            <GlassDialogClose>Cancel</GlassDialogClose>
-            <GlassButton
-              material="tinted"
-              className="bg-[#0088ff] text-white"
-              onClick={() => void save()}
-            >
-              Save
-            </GlassButton>
-          </>
-        }
+        onSave={() => void save()}
       >
         <datalist id="recipe-ing-options">
           {ingNames.map((n) => (
@@ -739,54 +687,64 @@ function RecipeEditorForm({
           ))}
         </datalist>
 
+        <TitleField
+          value={draft.name}
+          placeholder="New recipe"
+          error={nameError}
+          onChange={(name) => setDraft((d) => ({ ...d, name }))}
+        />
+
         <Rows>
-          <Row label="Name">
-            <input
-              aria-label="Recipe name"
-              placeholder="Dish name"
-              value={draft.name}
-              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-              className={`${fieldClass} w-full max-w-[14rem]`}
-            />
-          </Row>
           <Row label="Cuisine">
-            <Select
-              label="Cuisine"
-              value={draft.cuisine}
-              onChange={(v) => setDraft((d) => ({ ...d, cuisine: v }))}
-              options={cuisineOptions}
-            />
+            {cuisineChoices.length <= 10 ? (
+              <ChoicePopover
+                title="Cuisine"
+                value={draft.cuisine}
+                options={cuisineChoices}
+                onChange={(cuisine) => setDraft((d) => ({ ...d, cuisine }))}
+              />
+            ) : (
+              <GlassSelect
+                label="Cuisine"
+                search="Search cuisines"
+                value={draft.cuisine}
+                onValueChange={(v) => setDraft((d) => ({ ...d, cuisine: v ?? "" }))}
+                options={cuisineSelectOptions}
+                className="w-44"
+              />
+            )}
           </Row>
           <Row label="Servings">
             <input
               aria-label="Servings"
-              type="number"
-              min="1"
-              step="any"
+              type="text"
+              inputMode="decimal"
               value={draft.servings}
               onChange={(e) => setDraft((d) => ({ ...d, servings: e.target.value }))}
               className={`${fieldClass} w-24 text-right tabular-nums`}
             />
           </Row>
-          <Row label="Prep (min)">
+          <Row label="Prep">
             <input
               aria-label="Prep minutes"
-              type="number"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={draft.prep_min}
               onChange={(e) => setDraft((d) => ({ ...d, prep_min: e.target.value }))}
               className={`${fieldClass} w-24 text-right tabular-nums`}
             />
+            <span className="text-xs text-neutral-500">min</span>
           </Row>
-          <Row label="Cook (min)">
+          <Row label="Cook">
             <input
               aria-label="Cook minutes"
-              type="number"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={draft.cook_min}
               onChange={(e) => setDraft((d) => ({ ...d, cook_min: e.target.value }))}
               className={`${fieldClass} w-24 text-right tabular-nums`}
             />
+            <span className="text-xs text-neutral-500">min</span>
           </Row>
           <Row label="Reference">
             <input
@@ -810,17 +768,7 @@ function RecipeEditorForm({
           </Row>
         </Rows>
 
-        <BlockTitle>Description</BlockTitle>
-        <textarea
-          aria-label="Description"
-          rows={3}
-          placeholder="What is this dish?"
-          value={draft.notes}
-          onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
-          className={`${fieldClass} h-auto min-h-20 w-full py-2.5`}
-        />
-
-        <BlockTitle hint="groups & amounts">Ingredients</BlockTitle>
+        <BlockTitle>Ingredients</BlockTitle>
         {draft.groups.length > 0 && (
           <div className="flex flex-col gap-1.5">
             {draft.groups.map((g) => (
@@ -852,9 +800,9 @@ function RecipeEditorForm({
                       ),
                     }))
                   }
-                  className="grid size-10 place-items-center rounded-xl bg-current/8 text-sm text-red-600 dark:text-red-400"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-red-600 dark:text-red-400 [&_svg]:size-4"
                 >
-                  ✕
+                  <CloseIcon />
                 </button>
               </div>
             ))}
@@ -863,7 +811,10 @@ function RecipeEditorForm({
 
         <div className="flex flex-col gap-2">
           {draft.ingredients.map((r, idx) => (
-            <div key={r.id} className="flex flex-col gap-1.5 rounded-2xl bg-current/5 p-2.5">
+            <div
+              key={r.id}
+              className="flex flex-col gap-1.5 rounded-2xl bg-white p-2.5 shadow-sm dark:bg-neutral-900"
+            >
               <div className="flex flex-wrap items-center gap-1.5">
                 <input
                   aria-label="Ingredient"
@@ -882,9 +833,8 @@ function RecipeEditorForm({
                 />
                 <input
                   aria-label="Amount"
-                  type="number"
-                  step="any"
-                  min="0"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="Amt"
                   value={r.amount}
                   onChange={(e) =>
@@ -897,31 +847,32 @@ function RecipeEditorForm({
                   }
                   className={`${fieldClass} w-20 text-right tabular-nums`}
                 />
-                <Select
+                <GlassSelect
                   label="Unit"
+                  search="Search units"
                   value={r.unit}
-                  onChange={(v) =>
+                  onValueChange={(v) =>
                     setDraft((d) => ({
                       ...d,
                       ingredients: d.ingredients.map((x) =>
-                        x.id === r.id ? { ...x, unit: v } : x,
+                        x.id === r.id ? { ...x, unit: v ?? "" } : x,
                       ),
                     }))
                   }
-                  options={unitOptions}
+                  options={UNIT_OPTIONS}
                   className="w-28"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {draft.groups.length > 0 && (
-                  <Select
+                  <GlassSelect
                     label="Ingredient group"
                     value={String(r.gid)}
-                    onChange={(v) =>
+                    onValueChange={(v) =>
                       setDraft((d) => ({
                         ...d,
                         ingredients: d.ingredients.map((x) =>
-                          x.id === r.id ? { ...x, gid: Number(v) } : x,
+                          x.id === r.id ? { ...x, gid: Number(v ?? 0) } : x,
                         ),
                       }))
                     }
@@ -950,7 +901,7 @@ function RecipeEditorForm({
                   onClick={() =>
                     setDraft((d) => ({ ...d, ingredients: moveInList(d.ingredients, idx, -1) }))
                   }
-                  className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
                 >
                   ↑
                 </button>
@@ -961,7 +912,7 @@ function RecipeEditorForm({
                   onClick={() =>
                     setDraft((d) => ({ ...d, ingredients: moveInList(d.ingredients, idx, 1) }))
                   }
-                  className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
                 >
                   ↓
                 </button>
@@ -974,9 +925,9 @@ function RecipeEditorForm({
                       ingredients: d.ingredients.filter((x) => x.id !== r.id),
                     }))
                   }
-                  className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm text-red-600 dark:text-red-400"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-red-600 dark:text-red-400 [&_svg]:size-4"
                 >
-                  ✕
+                  <CloseIcon />
                 </button>
               </div>
             </div>
@@ -994,7 +945,7 @@ function RecipeEditorForm({
                   ],
                 }));
               }}
-              className="h-10 flex-1 rounded-xl bg-current/8 px-3 text-sm font-medium"
+              className="h-10 flex-1 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
             >
               + Add row
             </button>
@@ -1004,14 +955,14 @@ function RecipeEditorForm({
                 const id = nextIdNum();
                 setDraft((d) => ({ ...d, groups: [...d.groups, { id, name: "" }] }));
               }}
-              className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium"
+              className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
             >
               + Add group
             </button>
             <button
               type="button"
               onClick={() => setQuickIngOpen(true)}
-              className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium"
+              className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
             >
               + New ingredient
             </button>
@@ -1021,7 +972,10 @@ function RecipeEditorForm({
         <BlockTitle>Steps</BlockTitle>
         <div className="flex flex-col gap-2">
           {draft.steps.map((s, idx) => (
-            <div key={s.id} className="flex items-start gap-1.5 rounded-2xl bg-current/5 p-2">
+            <div
+              key={s.id}
+              className="flex items-start gap-1.5 rounded-2xl bg-white p-2 shadow-sm dark:bg-neutral-900"
+            >
               <span className="w-6 pt-2 text-center text-xs font-semibold text-neutral-500">
                 {idx + 1}.
               </span>
@@ -1044,7 +998,7 @@ function RecipeEditorForm({
                   aria-label="Move step up"
                   disabled={idx === 0}
                   onClick={() => setDraft((d) => ({ ...d, steps: moveInList(d.steps, idx, -1) }))}
-                  className="grid size-8 place-items-center rounded-lg bg-current/8 text-xs disabled:opacity-30"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
                 >
                   ↑
                 </button>
@@ -1053,7 +1007,7 @@ function RecipeEditorForm({
                   aria-label="Move step down"
                   disabled={idx === draft.steps.length - 1}
                   onClick={() => setDraft((d) => ({ ...d, steps: moveInList(d.steps, idx, 1) }))}
-                  className="grid size-8 place-items-center rounded-lg bg-current/8 text-xs disabled:opacity-30"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-sm disabled:opacity-30"
                 >
                   ↓
                 </button>
@@ -1063,9 +1017,9 @@ function RecipeEditorForm({
                   onClick={() =>
                     setDraft((d) => ({ ...d, steps: d.steps.filter((x) => x.id !== s.id) }))
                   }
-                  className="grid size-8 place-items-center rounded-lg bg-current/8 text-xs text-red-600 dark:text-red-400"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-red-600 dark:text-red-400 [&_svg]:size-4"
                 >
-                  ✕
+                  <CloseIcon />
                 </button>
               </div>
             </div>
@@ -1076,7 +1030,7 @@ function RecipeEditorForm({
               const id = nextIdNum();
               setDraft((d) => ({ ...d, steps: [...d.steps, { id, text: "" }] }));
             }}
-            className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium"
+            className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
           >
             + Add step
           </button>
@@ -1085,7 +1039,10 @@ function RecipeEditorForm({
         <BlockTitle>Experiment log</BlockTitle>
         <div className="flex flex-col gap-2">
           {draft.experiments.map((exp) => (
-            <div key={exp.id} className="flex flex-col gap-1.5 rounded-2xl bg-current/5 p-2.5">
+            <div
+              key={exp.id}
+              className="flex flex-col gap-1.5 rounded-2xl bg-white p-2.5 shadow-sm dark:bg-neutral-900"
+            >
               <div className="flex flex-wrap items-center gap-1.5">
                 <input
                   aria-label="Experiment date"
@@ -1101,19 +1058,18 @@ function RecipeEditorForm({
                   }
                   className={`${fieldClass} w-36`}
                 />
-                <Select
-                  label="Experiment status"
+                <ChoicePopover
+                  title="Experiment status"
                   value={exp.status}
-                  onChange={(v) =>
+                  options={EXP_STATUS_CHOICES}
+                  onChange={(status) =>
                     setDraft((d) => ({
                       ...d,
                       experiments: d.experiments.map((x) =>
-                        x.id === exp.id ? { ...x, status: v } : x,
+                        x.id === exp.id ? { ...x, status } : x,
                       ),
                     }))
                   }
-                  options={EXP_STATUSES.map((s) => ({ value: s, label: s }))}
-                  className="w-32"
                 />
                 {exp.img && (
                   <button
@@ -1149,9 +1105,9 @@ function RecipeEditorForm({
                       experiments: d.experiments.filter((x) => x.id !== exp.id),
                     }))
                   }
-                  className="grid size-9 place-items-center rounded-xl bg-current/8 text-sm text-red-600 dark:text-red-400"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl bg-current/8 text-red-600 dark:text-red-400 [&_svg]:size-4"
                 >
-                  ✕
+                  <CloseIcon />
                 </button>
               </div>
             </div>
@@ -1168,14 +1124,22 @@ function RecipeEditorForm({
                 ],
               }));
             }}
-            className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium"
+            className="h-10 rounded-xl bg-current/8 px-3 text-sm font-medium whitespace-nowrap"
           >
             + Add experiment
           </button>
         </div>
 
-        {existing && <DangerButton onClick={() => void handleDelete()}>Delete recipe</DangerButton>}
-      </Sheet>
+        <BlockTitle>Notes</BlockTitle>
+        <textarea
+          aria-label="Notes"
+          rows={3}
+          placeholder="Add notes…"
+          value={draft.notes}
+          onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
+          className="w-full rounded-2xl bg-white p-4 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[#3291FF] dark:bg-neutral-900"
+        />
+      </EditorPage>
 
       <QuickIngredientSheet
         open={quickIngOpen}
@@ -1225,11 +1189,13 @@ export function RecipeEditSheet({ ctx, nav }: { ctx: AppCtx; nav: Nav }) {
   const { open, value } = useLatest(nav, (n) => (n?.kind === "recipe-edit" ? n : null));
   if (!open || !value) return null;
   const existing = value.id ? ctx.data.recipes.find((x) => x.id === value.id) : undefined;
+  const source = value.copyOf ? ctx.data.recipes.find((x) => x.id === value.copyOf) : undefined;
   return (
     <RecipeEditorForm
-      key={`${value.id ?? "new"}-${value.fromView ? "v" : "l"}`}
+      key={`${value.id ?? "new"}-${value.copyOf ?? ""}-${value.fromView ? "v" : "l"}`}
       ctx={ctx}
       existing={existing}
+      source={source}
       fromView={value.fromView}
       onDone={(nextNav) => ctx.go(nextNav)}
     />

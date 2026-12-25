@@ -8,11 +8,11 @@ export type MainTab = Exclude<Tab, "settings">;
 export type Nav =
   | null
   | { kind: "recipe"; id: string }
-  | { kind: "recipe-edit"; id: string | null; fromView: boolean }
+  | { kind: "recipe-edit"; id: string | null; fromView: boolean; copyOf?: string }
   | { kind: "scale"; id: string }
   | { kind: "new-exp"; id: string }
   | { kind: "ingredient"; id: string }
-  | { kind: "ingredient-edit"; id: string | null; fromView: boolean }
+  | { kind: "ingredient-edit"; id: string | null; fromView: boolean; copyOf?: string }
   | { kind: "meal"; col: MealCollectionKey; id: string }
   | {
       kind: "meal-edit";

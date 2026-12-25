@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { type DayEntry, HistoryCalendar } from "@/components/history-calendar";
 import { AnalyticsIcon } from "@/components/icons";
-import { Hint, Panel, Row, Rows, SectionTitle } from "@/components/ui";
+import { Hint, Panel, SectionTitle } from "@/components/ui";
 import {
   RANGES,
   type RangeKey,
@@ -14,7 +14,7 @@ import {
 import { live } from "@/lib/model";
 import type { AppCtx } from "@/lib/nav";
 import { fmtNum, plural } from "@/lib/units";
-import { GlassTabs, TAB_HIGHLIGHT, TabHero } from "@/ui";
+import { GlassTabs, Row, Rows, TAB_HIGHLIGHT, TabHero } from "@/ui";
 
 function EnergyLineChart({
   points,

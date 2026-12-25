@@ -1,14 +1,11 @@
 import { type ReactNode, useState } from "react";
 
-import { ask, tell } from "@/components/ask";
 import { BackupIcon, BoxIcon, HelpIcon, RestoreIcon } from "@/components/icons";
 import { APP_VERSION } from "@/components/info-sheets";
-import { Hint, Panel, Pill, SectionTitle, SheetBody, fieldClass } from "@/components/ui";
+import { Hint, Panel, Pill, SectionTitle, fieldClass } from "@/components/ui";
 import {
   APP_KEYS,
   type AppState,
-  COLOURS,
-  type Colour,
   type OptionKind,
   THEME_KEY,
   isData,
@@ -19,25 +16,19 @@ import type { AppCtx } from "@/lib/nav";
 import { plural, today } from "@/lib/units";
 import { pickJsonFile, shareFile } from "@/lib/webxdc";
 import {
-  BackIcon,
+  ask,
+  COLOURS,
+  type Colour,
   ChevronIcon,
-  GlassButton,
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogFooter,
-  GlassDialogTitle,
   GlassSlideToConfirm,
   GlassTabs,
-  PANE_GLASS,
-  PANE_PLACE,
   TAB_HIGHLIGHT,
+  tell,
   THEMES,
-  TINTED,
   type Theme,
+  ValueDialog,
   chooseTheme,
   currentTheme,
-  useBackScreen,
 } from "@/ui";
 
 const STORAGE_QUOTA = 5 * 1024 * 1024;
@@ -83,92 +74,6 @@ function optionUsage(ctx: AppCtx, kind: OptionKind, name: string): number {
     return present(ctx.data.recipes).filter((x) => x.cuisine.toLowerCase() === target).length;
   }
   return present(ctx.data.ingredients).filter((x) => x.category.toLowerCase() === target).length;
-}
-
-function OptionValueSheet({
-  ctx,
-  target,
-  onClose,
-}: {
-  ctx: AppCtx;
-  target: { kind: OptionKind; name: string } | null;
-  onClose: () => void;
-}) {
-  const [last, setLast] = useState(target);
-  if (target && (target.kind !== last?.kind || target.name !== last.name)) setLast(target);
-  const shown = target ?? last;
-  const item = shown ? ctx.data.settings[shown.kind].find((x) => x.name === shown.name) : undefined;
-  useBackScreen(!!target && !!item, onClose);
-
-  const setColor = (color: Colour) => {
-    if (!shown) return;
-    ctx.change((draft) => {
-      const found = draft.settings[shown.kind].find((x) => x.name === shown.name);
-      if (found) found.color = color;
-    });
-  };
-
-  const remove = async () => {
-    if (!shown || !item) return;
-    const used = optionUsage(ctx, shown.kind, item.name);
-    const noun = shown.kind === "cuisines" ? "recipe" : "ingredient";
-    if (
-      used > 0 &&
-      !(await ask(
-        `Remove “${item.name}”?`,
-        `${plural(used, noun)} use it and will keep it.`,
-        "Remove",
-      ))
-    ) {
-      return;
-    }
-    ctx.change((draft) => {
-      draft.settings[shown.kind] = draft.settings[shown.kind].filter((x) => x.name !== shown.name);
-    });
-    onClose();
-  };
-
-  const singular = shown?.kind === "cuisines" ? "cuisine" : "category";
-  const recordPlural = shown?.kind === "cuisines" ? "recipes" : "ingredients";
-
-  return (
-    <GlassDialog open={!!target && !!item} onOpenChange={(open) => !open && onClose()}>
-      <GlassDialogContent {...PANE_GLASS} className={PANE_PLACE}>
-        <GlassDialogTitle>{item?.name ?? ""}</GlassDialogTitle>
-        {item && (
-          <SheetBody>
-            {/* Each choice is the value's own pill in that colour, the current one ringed. */}
-            <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-2 pt-1">
-              {COLOURS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  role="radio"
-                  aria-checked={item.color === c}
-                  aria-label={c}
-                  onClick={() => setColor(c)}
-                  className="grid h-11 max-w-full place-items-center rounded-full px-1.5 ring-current/60 aria-checked:ring-2"
-                >
-                  <Pill text={item.name} colour={c} />
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => void remove()}
-              className="h-11 rounded-2xl bg-current/5 text-[15px] font-medium text-red-600 dark:text-red-400"
-            >
-              Remove {singular}
-            </button>
-            <Hint>Removing it keeps it on {recordPlural} that already carry it.</Hint>
-          </SheetBody>
-        )}
-        <GlassDialogFooter>
-          <GlassDialogClose variant="solid">Done</GlassDialogClose>
-        </GlassDialogFooter>
-      </GlassDialogContent>
-    </GlassDialog>
-  );
 }
 
 function OptionListPanel({
@@ -302,10 +207,44 @@ function SetRow({
   );
 }
 
-export function SettingsView({ ctx, onBack }: { ctx: AppCtx; onBack?: () => void }) {
+export function SettingsView({ ctx }: { ctx: AppCtx }) {
   const [theme, setTheme] = useState<Theme>(currentTheme);
   const [editing, setEditing] = useState<{ kind: OptionKind; name: string } | null>(null);
   const storage = storageSummary(ctx);
+
+  const editedItem = editing
+    ? ctx.data.settings[editing.kind].find((x) => x.name === editing.name)
+    : undefined;
+
+  const setOptionColour = (color: Colour) => {
+    if (!editing) return;
+    ctx.change((draft) => {
+      const found = draft.settings[editing.kind].find((x) => x.name === editing.name);
+      if (found) found.color = color;
+    });
+  };
+
+  const removeOption = async () => {
+    if (!editing || !editedItem) return;
+    const used = optionUsage(ctx, editing.kind, editedItem.name);
+    const noun = editing.kind === "cuisines" ? "recipe" : "ingredient";
+    if (
+      used > 0 &&
+      !(await ask(
+        `Remove “${editedItem.name}”?`,
+        `${plural(used, noun)} use it and will keep it.`,
+        "Remove",
+      ))
+    ) {
+      return;
+    }
+    ctx.change((draft) => {
+      draft.settings[editing.kind] = draft.settings[editing.kind].filter(
+        (x) => x.name !== editedItem.name,
+      );
+    });
+    setEditing(null);
+  };
 
   const handleBackup = async () => {
     try {
@@ -372,20 +311,12 @@ export function SettingsView({ ctx, onBack }: { ctx: AppCtx; onBack?: () => void
     ctx.notify("Everything erased");
   };
 
+  const singular = editing?.kind === "cuisines" ? "cuisine" : "category";
+  const recordPlural = editing?.kind === "cuisines" ? "recipes" : "ingredients";
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="mt-1 flex items-center gap-3 px-1">
-        {onBack && (
-          <GlassButton
-            aria-label="Back"
-            material="tinted"
-            icon={<BackIcon />}
-            className={`w-10 shrink-0 !px-0 ${TINTED}`}
-            onClick={onBack}
-          />
-        )}
-        <h1 className="text-[28px] leading-tight font-extrabold tracking-tight">Settings</h1>
-      </div>
+      <h1 className="px-1 text-[28px] leading-tight font-extrabold tracking-tight">Settings</h1>
 
       <Panel>
         <SectionTitle>Appearance</SectionTitle>
@@ -422,7 +353,14 @@ export function SettingsView({ ctx, onBack }: { ctx: AppCtx; onBack?: () => void
         onPick={setEditing}
       />
 
-      <OptionValueSheet ctx={ctx} target={editing} onClose={() => setEditing(null)} />
+      <ValueDialog
+        value={editedItem ? { name: editedItem.name, colour: editedItem.color } : null}
+        noun={singular}
+        note={`Removing it keeps it on ${recordPlural} that already carry it.`}
+        onColour={setOptionColour}
+        onRemove={() => void removeOption()}
+        onClose={() => setEditing(null)}
+      />
 
       <Panel>
         <SectionTitle>Data</SectionTitle>
@@ -473,7 +411,7 @@ export function SettingsView({ ctx, onBack }: { ctx: AppCtx; onBack?: () => void
       <Panel>
         <SectionTitle>About</SectionTitle>
         <SetRow
-          icon={<img src="./icon.png" alt="" />}
+          icon={<img src="icon.png" alt="" />}
           title="Kitchen Lab"
           sub={`Version ${APP_VERSION} · what it does, your data, what’s new`}
           onClick={() => ctx.go({ kind: "about" })}
